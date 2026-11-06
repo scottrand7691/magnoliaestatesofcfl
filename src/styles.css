@@ -612,7 +612,10 @@ h1 {
 }
 .heat-board .map-stack {
   padding-top: 0;
-  margin-top: 2px;
+  margin-top: -6px;
+}
+.heat-board .map-block h2 {
+  margin: 0 0 2px;
 }
 
 .map-block {
@@ -656,6 +659,12 @@ h1 {
   justify-content: flex-end;
 }
 
+.map-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
 .print-map {
   font: inherit;
   font-size: 13px;
@@ -667,6 +676,46 @@ h1 {
   padding: 6px 12px;
   cursor: pointer;
   flex: none;
+}
+.print-map.is-on {
+  background: #1c1916;
+  color: #fffdf8;
+  border-color: #1c1916;
+}
+.map-finance-legend {
+  margin: 0 0 4px;
+}
+.map-head-actions .print-map {
+  font-size: 10px;
+  padding: 4px 9px;
+}
+.legend span.finance-key {
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+}
+.finance-key i {
+  display: block;
+  width: 100%;
+  min-width: 36px;
+  height: 8px;
+  border: 1px solid #1c1916;
+  border-radius: 2px;
+}
+.finance-legend-inline {
+  display: contents;
+}
+.finance-legend-inline select {
+  height: 28px;
+  border: 1px solid color-mix(in oklab, var(--color-ink) 30%, transparent);
+  border-radius: 999px;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 0 8px;
 }
 
 @media print {
@@ -1609,7 +1658,7 @@ h1 {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 14px;
-  margin: 2px 0 0;
+  margin: 0;
   font-size: 13px;
 }
 
@@ -3019,7 +3068,7 @@ html[data-theme="dark"],
   align-items: flex-start;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 0 0 2px;
+  margin: 0;
 }
 .financial-window-actions .tab {
   background: var(--color-paper);

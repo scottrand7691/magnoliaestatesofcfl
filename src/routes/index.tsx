@@ -351,6 +351,8 @@ const MAP_PRINT_CSS = `
   .landmark rect { fill: transparent; stroke: #2a2622; stroke-width: 1.5; }
   .landmark.plant rect { fill: rgb(122 74 32 / 35%); }
   .road { fill: transparent; stroke: #2a2622; stroke-width: 1.15; }
+  .camera-hit { display: none; }
+  .map-camera > rect { fill: #111; }
   * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 `;
 
@@ -368,6 +370,7 @@ function mapMarkup(id: SheetId) {
     }
     if (defs.childNodes.length) clone.insertBefore(defs, clone.firstChild);
   }
+  clone.querySelectorAll(".camera-cone, .camera-hit").forEach((node) => node.remove());
   return new XMLSerializer().serializeToString(clone);
 }
 
@@ -2226,7 +2229,7 @@ function Home() {
   const [selected, setSelected] = useState<string | null>("1");
   const [view, setView] = useState<"map" | "register" | "todo" | "mow" | "increase" | "alert" | "heat" | "business" | "meeting" | "home" | "plant" | "inventory" | "handyman" | "vendors" | "audit" | "hoa" | "mgrtodo">(() => {
     if (typeof window === "undefined") return "map";
-    return new URLSearchParams(window.location.search).get("view") === "heat" ? "heat" : "map";
+    return "map";
   });
   const [session, setSession] = useState<Session | null>(() => loadSession());
   const residentId = session?.role === "resident" ? session.lotId : null;
@@ -2247,6 +2250,8 @@ function Home() {
   const [matchAt, setMatchAt] = useState(0);
   const [legendOn, setLegendOn] = useState(() => typeof window === "undefined" || window.matchMedia("(min-width: 901px)").matches);
   const [symbols, setSymbols] = useState(false);
+  const [financeView, setFinanceView] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("view") === "heat");
+  const [financeMetric, setFinanceMetric] = useState<HeatMetric>("overall");
   const [dark, setDark] = useState(() => typeof window !== "undefined" && localStorage.getItem("magnolia-theme") === "dark");
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
@@ -2266,6 +2271,7 @@ function Home() {
   const [syncState, setSyncState] = useState<SyncState>("local");
 
   const [lots, setLots] = useState<Lot[]>([]);
+  const financePaint = useMemo(() => (financeView && showMoney ? buildFinancialPaint(lots, financeMetric) : undefined), [financeView, showMoney, lots, financeMetric]);
   const [hydrated, setHydrated] = useState(false);
   const hydratedRef = useRef(false);
   const dirtyRef = useRef(false);
@@ -2283,12 +2289,25 @@ function Home() {
         window.alert("Shortcuts: H Home, M Map, T To-Do, W Mow, F Financial, B Business, G Meeting, R Register, P Treatment Plant, I Inventory, J/K step lots, Enter open, Escape close.");
         return;
       }
+      if (event.key.toLowerCase() === "f" && !manager) {
+        setView("map");
+        setMain(true);
+        setFinanceView(true);
+        return;
+      }
       const next = jump[event.key.toLowerCase()];
       if (next) setView(next);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [manager]);
+
+  useEffect(() => {
+    if (view !== "heat") return;
+    setMain(true);
+    setFinanceView(true);
+    setView("map");
+  }, [view]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
@@ -2786,9 +2805,10 @@ function Home() {
                 className="tab map-tab-go"
                 type="button"
                 role="tab"
-                aria-pressed={view === "map"}
+                aria-pressed={view === "map" && !financeView}
                 onClick={() => {
                   setView("map");
+                  setFinanceView(false);
                   setMapsOpen(false);
                   setFiltersOpen(false);
                 }}
@@ -2874,13 +2894,12 @@ function Home() {
                   ["todo", "To-Do"],
                   ["mow", "Mow"],
                   ["business", "Business"],
-                  ["heat", "Financial"],
                   ["handyman", "Maintenance"],
                   ["plant", "Treatment Plant"],
                   ["vendors", "Vendors"],
                 ] as const
               ).map(([id, label]) => (
-                <button key={id} className="tab" type="button" role="tab" data-view={id} aria-pressed={view === id} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setView(id); }}>
+                <button key={id} className="tab" type="button" role="tab" data-view={id} aria-pressed={view === id} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setFinanceView(false); setView(id); }}>
                   {label}
                 </button>
               ))}
@@ -2938,9 +2957,11 @@ function Home() {
             </button>
           </div>
         ) : null}
-        {view === "map" && !residentId && !vendorId && (legendOn || symbols) ? (
-          <div className={legendOn ? "legend legend-bar" : "legend legend-bar is-collapsed"}>
-            {legendOn ? (
+        {view === "map" && !residentId && !vendorId && (financeView || legendOn || symbols) ? (
+          <div className={legendOn || financeView ? "legend legend-bar" : "legend legend-bar is-collapsed"}>
+            {financeView && showMoney ? (
+              <FinanceLegend metric={financeMetric} onMetric={setFinanceMetric} />
+            ) : legendOn ? (
               <>
                 <span><i className="swatch" /> Occupied</span>
                 <span><i className="swatch empty" /> Empty</span>
@@ -3156,8 +3177,6 @@ function Home() {
             <IncreaseBoard lots={lots} onOpen={openLot} />
           ) : view === "alert" ? (
             <AlertBoard lots={lots} onOpen={openLot} />
-          ) : view === "heat" ? (
-            showMoney ? <HeatBoard lots={lots} scoped={visible} selected={selected} onOpen={openLot} /> : null
           ) : view === "business" ? (
             showMoney ? <BusinessBoard lots={lots} /> : null
           ) : view === "meeting" ? (
@@ -3196,11 +3215,18 @@ function Home() {
                         </>
                       ) : null}
                     </div>
-                    <button className="print-map" type="button" hidden={Boolean(residentId)} onClick={() => printMap(id)}>
-                      Print map
-                    </button>
+                    <div className="map-head-actions">
+                      {showMoney ? (
+                        <button className={financeView ? "print-map is-on" : "print-map"} type="button" aria-pressed={financeView} onClick={() => setFinanceView((on) => !on)}>
+                          {financeView ? "Map" : "Financial"}
+                        </button>
+                      ) : null}
+                      <button className="print-map" type="button" hidden={Boolean(residentId)} onClick={() => printMap(id)}>
+                        Print map
+                      </button>
+                    </div>
                   </div>
-                  <PlatMap sheet={id} query={residentId || vendorId ? "" : query} filter={residentId || vendorId ? [] : filter} selected={vendorId ? null : selected} lots={lots} symbols={residentId || vendorId ? false : symbols} hideNames={false} onlyNameId={residentId ?? ""} plain={Boolean(vendorId)} stickyIds={vendorId ? undefined : new Set(lots.filter((lot) => lot.stickies?.length).map((lot) => lot.id))} onSelect={vendorId ? () => {} : choose} onCamera={residentId || vendorId ? undefined : () => openDevice("office")} onPlantCamera={residentId || vendorId ? undefined : () => openDevice("plant")} onAlarm={residentId || vendorId ? undefined : () => openDevice("alarm")} alarmOn={alarmOn} />
+                  <PlatMap sheet={id} query={residentId || vendorId ? "" : query} filter={residentId || vendorId ? [] : filter} selected={vendorId ? null : selected} lots={lots} heat={financePaint} symbols={residentId || vendorId ? false : symbols} hideNames={false} onlyNameId={residentId ?? ""} plain={Boolean(vendorId)} stickyIds={vendorId ? undefined : new Set(lots.filter((lot) => lot.stickies?.length).map((lot) => lot.id))} onSelect={vendorId ? () => {} : choose} onCamera={residentId || vendorId ? undefined : () => openDevice("office")} onPlantCamera={residentId || vendorId ? undefined : () => openDevice("plant")} onAlarm={residentId || vendorId ? undefined : () => openDevice("alarm")} alarmOn={alarmOn} />
                 </section>
               ))}
             </div>
@@ -3216,13 +3242,20 @@ function Home() {
                     </>
                   ) : null}
                 </div>
-                <button className="print-map" type="button" hidden={Boolean(residentId)} onClick={() => printMap(sheet)}>
-                  Print map
-                </button>
+                <div className="map-head-actions">
+                  {showMoney ? (
+                    <button className={financeView ? "print-map is-on" : "print-map"} type="button" aria-pressed={financeView} onClick={() => setFinanceView((on) => !on)}>
+                      {financeView ? "Map" : "Financial"}
+                    </button>
+                  ) : null}
+                  <button className="print-map" type="button" hidden={Boolean(residentId)} onClick={() => printMap(sheet)}>
+                    Print map
+                  </button>
+                </div>
               </div>
               <div className="map-stage">
                 <div className="map-scaler">
-                  <PlatMap sheet={sheet} query={residentId || vendorId ? "" : query} filter={residentId || vendorId ? [] : filter} selected={vendorId ? null : selected} lots={lots} symbols={residentId || vendorId ? false : symbols} hideNames={false} onlyNameId={residentId ?? ""} plain={Boolean(vendorId)} stickyIds={vendorId ? undefined : new Set(lots.filter((lot) => lot.stickies?.length).map((lot) => lot.id))} onSelect={vendorId ? () => {} : choose} onCamera={residentId || vendorId ? undefined : () => openDevice("office")} onPlantCamera={residentId || vendorId ? undefined : () => openDevice("plant")} onAlarm={residentId || vendorId ? undefined : () => openDevice("alarm")} alarmOn={alarmOn} />
+                  <PlatMap sheet={sheet} query={residentId || vendorId ? "" : query} filter={residentId || vendorId ? [] : filter} selected={vendorId ? null : selected} lots={lots} heat={financePaint} symbols={residentId || vendorId ? false : symbols} hideNames={false} onlyNameId={residentId ?? ""} plain={Boolean(vendorId)} stickyIds={vendorId ? undefined : new Set(lots.filter((lot) => lot.stickies?.length).map((lot) => lot.id))} onSelect={vendorId ? () => {} : choose} onCamera={residentId || vendorId ? undefined : () => openDevice("office")} onPlantCamera={residentId || vendorId ? undefined : () => openDevice("plant")} onAlarm={residentId || vendorId ? undefined : () => openDevice("alarm")} alarmOn={alarmOn} />
                 </div>
               </div>
               <button
@@ -5648,7 +5681,107 @@ const HEAT_METRICS = [
 
 type HeatMetric = (typeof HEAT_METRICS)[number][0];
 
-function HeatBoard({ lots, scoped, selected, onOpen, mini = false, dropLot = "", stickyIds }: { lots: Lot[]; scoped: Lot[]; selected: string | null; onOpen: (id: string) => void; mini?: boolean; dropLot?: string; stickyIds?: ReadonlySet<string> }) {
+function FinanceLegend({ metric, onMetric }: { metric: HeatMetric; onMetric: (next: HeatMetric) => void }) {
+  return (
+    <div className="finance-legend-inline">
+      <select aria-label="Financial view" value={metric} onChange={(event) => onMetric(event.target.value as HeatMetric)}>
+        {HEAT_METRICS.map(([id, name]) => (
+          <option key={id} value={id}>{name}</option>
+        ))}
+      </select>
+      {HEAT_STOPS.map((stop) => (
+        <span key={stop.label} className="finance-key">
+          {stop.label}
+          <i style={{ background: stop.color }} />
+        </span>
+      ))}
+    </div>
+  );
+}
+
+const POOL_DEFAULTS = {
+  insurance: "7000",
+  propertyTax: "30000",
+  sewer: "30000",
+  water: "30000",
+  garbage: "30000",
+  wiring: "0",
+  materials: "0",
+  maintenance: "0",
+  utilities: "0",
+  other: "0",
+};
+
+function loadExpensePools() {
+  try {
+    const saved = typeof window !== "undefined" ? localStorage.getItem("magnolia-financial-expense-pools") : null;
+    return saved ? { ...POOL_DEFAULTS, ...JSON.parse(saved) } : { ...POOL_DEFAULTS };
+  } catch {
+    return { ...POOL_DEFAULTS };
+  }
+}
+
+function buildFinancialPaint(lots: Lot[], metric: HeatMetric = "overall", expensePools: Record<string, string> = loadExpensePools()) {
+  const homes = lots.filter((lot) => lot.status !== "Open");
+  const insuredHomes = homes.filter((lot) => lot.homeIns === "Yes");
+  const wiredHomes = homes.filter((lot) => lot.wiring === "Yes");
+  const keys = ["insurance", "propertyTax", "sewer", "water", "garbage", "wiring", "materials", "maintenance", "utilities", "other"] as const;
+  const lotSpecificAnnual = (lot: Lot) =>
+    ["maintCost", "mowCost", "acCost", "roofCost", "washCost", "inspectCost", "taxCost", "sewerCost", "waterCost", "garbageCost"]
+      .reduce((sum, key) => sum + (parseMoney(String(lot[key as keyof Lot] ?? "")) ?? 0), 0);
+  const monthlyExpense = (lot: Lot) => {
+    const sharedAnnual = keys.reduce((sum, key) => {
+      const amount = parseMoney(expensePools[key]) ?? 0;
+      if (key === "insurance") return sum + (lot.homeIns === "Yes" && insuredHomes.length ? amount / insuredHomes.length : 0);
+      if (key === "wiring") return sum + (lot.wiring === "Yes" && wiredHomes.length ? amount / wiredHomes.length : 0);
+      return sum + (homes.length ? amount / homes.length : 0);
+    }, 0);
+    return (sharedAnnual + lotSpecificAnnual(lot)) / 12;
+  };
+  const worseHigh = metric === "monthExpense" || metric === "yearExpense" || metric === "owed";
+  const scored = homes
+    .flatMap((lot) => {
+      const rent = lot.status === "Empty" ? 0 : (parseMoney(lot.rent) ?? 0);
+      const expense = monthlyExpense(lot);
+      const profit = rent - expense - (lot.status === "Empty" ? 540 : 0);
+      const ratio = rent > 0 ? (profit / rent) * 100 : profit < 0 ? -100 : null;
+      const pets = (lot.dogs === "1" || lot.dogs === "2" ? Number(lot.dogs) : 0) + (lot.cats === "1" || lot.cats === "2" ? Number(lot.cats) : 0);
+      const violations = (lot.violations ?? "").split(/\n+/).map((line) => line.trim()).filter(Boolean).length;
+      const marks = ((lot.lateRent ?? "").trim() ? 1 : 0) + ((lot.bouncedCheck ?? "").trim() ? 1 : 0);
+      const residents = lot.name.split(/\s*\/\s*/).map((part) => part.trim()).filter(Boolean).length;
+      const overall = ratio == null ? null : ratio - pets * 10 - violations * 5 - marks * 10 + (residents === 1 ? 10 : 0);
+      const figures: Record<HeatMetric, number | null> = {
+        overall,
+        roi: ratio,
+        monthProfit: profit,
+        yearProfit: profit * 12,
+        monthExpense: expense,
+        yearExpense: expense * 12,
+        monthRent: rent,
+        yearRent: rent * 12,
+        owed: parseMoney(lot.balance) ?? 0,
+      };
+      const amount = figures[metric];
+      if (amount == null || ratio == null) return [];
+      return [{ lot, amount }];
+    })
+    .sort((a, b) => (worseHigh ? a.amount - b.amount : b.amount - a.amount) || Number(a.lot.lot) - Number(b.lot.lot));
+  const paint: Record<string, { fill: string; ink: string; value: string }> = {};
+  const standing = (amount: number) => {
+    if (scored.length <= 1) return 100;
+    const behind = scored.filter((row) => (worseHigh ? row.amount > amount : row.amount < amount)).length;
+    const tied = scored.filter((row) => row.amount === amount).length;
+    return ((behind + tied) / scored.length) * 100;
+  };
+  const label = (amount: number) => (metric === "roi" ? `${Math.round(standing(amount))}%` : metric === "overall" ? `${Math.round(amount)}%` : shownAmount(String(Math.round(amount * 100) / 100)));
+  scored.forEach((row) => {
+    const band = heatBand(standing(row.amount));
+    paint[row.lot.id] = { fill: band.color, ink: heatInk(band.color), value: label(row.amount) };
+  });
+  return paint;
+}
+
+function HeatBoard({ lots, selected, onOpen, mini = false, dropLot = "", stickyIds }: { lots: Lot[]; scoped: Lot[]; selected: string | null; onOpen: (id: string) => void; mini?: boolean; dropLot?: string; stickyIds?: ReadonlySet<string> }) {
   const [metric, setMetric] = useState<HeatMetric>("overall");
   const [metricsOpen, setMetricsOpen] = useState(false);
   const [lotFilters, setLotFilters] = useState<LotFilter[]>([]);
@@ -5662,20 +5795,7 @@ function HeatBoard({ lots, scoped, selected, onOpen, mini = false, dropLot = "",
     ["due", "Rent due"],
     ["roof", "Needs roof"],
   ] as const;
-  const homes = lots.filter((lot) => lot.status !== "Open");
-  const insuredHomes = homes.filter((lot) => lot.homeIns === "Yes");
-  const poolDefaults = {
-    insurance: "7000",
-    propertyTax: "30000",
-    sewer: "30000",
-    water: "30000",
-    garbage: "30000",
-    wiring: "0",
-    materials: "0",
-    maintenance: "0",
-    utilities: "0",
-    other: "0",
-  };
+  const poolDefaults = POOL_DEFAULTS;
   const [poolsOpen, setPoolsOpen] = useState(false);
   const [expensePools, setExpensePools] = useState<Record<keyof typeof poolDefaults, string>>(() => {
     try {
@@ -5707,83 +5827,9 @@ function HeatBoard({ lots, scoped, selected, onOpen, mini = false, dropLot = "",
     { key: "other", label: "Other expenses" },
   ];
   const annualPoolTotal = poolLabels.reduce((sum, item) => sum + (parseMoney(expensePools[item.key]) ?? 0), 0);
-  const lotSpecificAnnual = (lot: Lot) =>
-    ["maintCost", "mowCost", "acCost", "roofCost", "washCost", "inspectCost", "taxCost", "sewerCost", "waterCost", "garbageCost"]
-      .reduce((sum, key) => sum + (parseMoney(String(lot[key as keyof Lot] ?? "")) ?? 0), 0);
-  const monthlyExpense = (lot: Lot) => {
-    const sharedAnnual = poolLabels.reduce((sum, item) => {
-      const amount = parseMoney(expensePools[item.key]) ?? 0;
-      if (item.key === "insurance") {
-        return sum + (lot.homeIns === "Yes" && insuredHomes.length ? amount / insuredHomes.length : 0);
-      }
-      if (item.key === "wiring") {
-        const wiredHomes = homes.filter((home) => home.wiring === "Yes");
-        return sum + (lot.wiring === "Yes" && wiredHomes.length ? amount / wiredHomes.length : 0);
-      }
-      return sum + (homes.length ? amount / homes.length : 0);
-    }, 0);
-    return (sharedAnnual + lotSpecificAnnual(lot)) / 12;
-  };
-  const worseHigh = metric === "monthExpense" || metric === "yearExpense" || metric === "owed";
-  const scored = homes
-    .flatMap((lot) => {
-      const rent = lot.status === "Empty" ? 0 : (parseMoney(lot.rent) ?? 0);
-      const expense = monthlyExpense(lot);
-      const profit = rent - expense - (lot.status === "Empty" ? 540 : 0);
-      const ratio = rent > 0 ? (profit / rent) * 100 : profit < 0 ? -100 : null;
-      const pets = (lot.dogs === "1" || lot.dogs === "2" ? Number(lot.dogs) : 0) + (lot.cats === "1" || lot.cats === "2" ? Number(lot.cats) : 0);
-      const violations = (lot.violations ?? "").split(/\n+/).map((line) => line.trim()).filter(Boolean).length;
-      const marks = ((lot.lateRent ?? "").trim() ? 1 : 0) + ((lot.bouncedCheck ?? "").trim() ? 1 : 0);
-      const residents = lot.name.split(/\s*\/\s*/).map((part) => part.trim()).filter(Boolean).length;
-      const overall = ratio == null ? null : ratio - pets * 10 - violations * 5 - marks * 10 + (residents === 1 ? 10 : 0);
-      const figures: Record<HeatMetric, number | null> = {
-        overall,
-        roi: ratio,
-        monthProfit: profit,
-        yearProfit: profit * 12,
-        monthExpense: expense,
-        yearExpense: expense * 12,
-        monthRent: rent,
-        yearRent: rent * 12,
-        owed: parseMoney(lot.balance) ?? 0,
-      };
-      const amount = figures[metric];
-      if (amount == null || ratio == null) return [];
-      return [{ lot, amount, ratio }];
-    })
-    .sort((a, b) => (worseHigh ? a.amount - b.amount : b.amount - a.amount) || Number(a.lot.lot) - Number(b.lot.lot));
-  const paint: Record<string, { fill: string; ink: string; value: string }> = {};
-  const standing = (amount: number) => {
-    if (scored.length <= 1) return 100;
-    const behind = scored.filter((row) => (worseHigh ? row.amount > amount : row.amount < amount)).length;
-    const tied = scored.filter((row) => row.amount === amount).length;
-    return ((behind + tied) / scored.length) * 100;
-  };
-  const label = (amount: number) => (metric === "roi" ? `${Math.round(standing(amount))}%` : metric === "overall" ? `${Math.round(amount)}%` : shownAmount(String(Math.round(amount * 100) / 100)));
-  scored.forEach((row) => {
-    const band = heatBand(standing(row.amount));
-    const value = label(row.amount);
-    paint[row.lot.id] = { fill: band.color, ink: heatInk(band.color), value };
-  });
+  const paint = buildFinancialPaint(lots, metric, expensePools);
   const metricLabel = HEAT_METRICS.find((item) => item[0] === metric)?.[1] ?? "Value";
   const lotFilterLabel = lotFilters.length === 0 ? "All" : lotFilters.length === 1 ? lotFilterNames.find(([id]) => id === lotFilters[0])?.[1] ?? "All" : `${lotFilters.length} on`;
-  const counted = scoped.filter((lot) => lot.status !== "Open" && (lotFilters.length === 0 || lotFilters.some((item) => matchesFilter(lot, item))));
-  const rentSum = counted.reduce((sum, lot) => sum + (lot.status === "Empty" ? 0 : (parseMoney(lot.rent) ?? 0)), 0);
-  const expenseSum = counted.reduce((sum, lot) => sum + monthlyExpense(lot), 0);
-  const emptyCount = counted.filter((lot) => lot.status === "Empty").length;
-  const profitSum = rentSum - expenseSum - emptyCount * 540;
-  const owedSum = counted.reduce((sum, lot) => sum + (parseMoney(lot.balance) ?? 0), 0);
-  const metricTotal =
-    metric === "roi" ? (rentSum > 0 ? (profitSum / rentSum) * 100 : profitSum < 0 ? -100 : 0)
-    : metric === "overall" ? (scored.length ? scored.reduce((sum, row) => sum + row.amount, 0) / scored.length : 0)
-    : metric === "monthProfit" ? profitSum
-    : metric === "yearProfit" ? profitSum * 12
-    : metric === "monthExpense" ? expenseSum
-    : metric === "yearExpense" ? expenseSum * 12
-    : metric === "monthRent" ? rentSum
-    : metric === "yearRent" ? rentSum * 12
-    : owedSum;
-  const metricText = metric === "roi" || metric === "overall" ? `${Math.round(metricTotal)}%` : dollar(metricTotal);
   if (mini) {
     return (
       <div className="mini-heat">
@@ -5855,7 +5901,6 @@ function HeatBoard({ lots, scoped, selected, onOpen, mini = false, dropLot = "",
           <i style={{ background: "#d5d0c8" }} />
           No figure
         </span>
-        <span className="money-totals">{metric === "roi" ? "Profit" : metricLabel} <b>{metricText}</b></span>
       </div>
       <div className="map-stack">
         {([1, 2, 3] as const).map((id) => (
