@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { getSql } from "@/lib/db";
 
 export type SerializableValue = string | number | boolean | null | SerializableValue[] | { [key: string]: SerializableValue | undefined };
 
@@ -13,6 +14,74 @@ export type MasterBook = {
 
 const FILE = "data/magnolia-master.json";
 const ARCHIVE = "data/archive";
+
+async function readFileBook(): Promise<MasterBook | null> {
+  const { readFile } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  try {
+    const parsed = JSON.parse(await readFile(join(process.cwd(), FILE), "utf8")) as MasterBook;
+    if (!parsed || !Array.isArray(parsed.lots)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+async function writeFileBook(book: MasterBook) {
+  const { mkdir, writeFile } = await import("node:fs/promises");
+  const { dirname, join } = await import("node:path");
+  const file = join(process.cwd(), FILE);
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, `${JSON.stringify(book)}\n`);
+}
+
+async function readDbBook(): Promise<MasterBook | null> {
+  try {
+    const sql = await getSql();
+    const rows = await sql<{ book: MasterBook }>`select book from magnolia_register where id = 1`;
+    const book = rows[0]?.book;
+    if (!book || !Array.isArray(book.lots)) return null;
+    return book;
+  } catch {
+    return null;
+  }
+}
+
+async function writeDbBook(book: MasterBook) {
+  const sql = await getSql();
+  await sql`insert into magnolia_register (id, saved, book) values (1, ${book.saved}, ${JSON.stringify(book)}::jsonb) on conflict (id) do update set saved = excluded.saved, book = excluded.book`;
+}
+
+async function readSharedBook(): Promise<MasterBook | null> {
+  const [db, file] = await Promise.all([readDbBook(), readFileBook()]);
+  if (db && file) return String(db.saved) >= String(file.saved) ? db : file;
+  if (!db && file) {
+    try {
+      await writeDbBook(file);
+    } catch {
+      /* the file copy still loads */
+    }
+    return file;
+  }
+  return db ?? file;
+}
+
+async function writeSharedBook(book: MasterBook) {
+  let stored = false;
+  try {
+    await writeDbBook(book);
+    stored = true;
+  } catch {
+    stored = false;
+  }
+  try {
+    await writeFileBook(book);
+    stored = true;
+  } catch {
+    /* a published computer cannot keep the file, the database copy is the shared one */
+  }
+  if (!stored) throw new Error("The register could not be saved");
+}
 
 async function archiveBook(book: MasterBook) {
   const { mkdir, writeFile } = await import("node:fs/promises");
@@ -82,22 +151,11 @@ export const restoreVersion = createServerFn({ method: "POST" })
         /* no live extras to keep */
       }
     }
-    await writeFile(file, `${JSON.stringify({ saved, lots: archived.lots, bills, mowings, board })}\n`);
+    await writeSharedBook({ saved, lots: archived.lots, bills, mowings, board, store: archived.store });
     return { saved, lots: archived.lots, count: archived.lots.length };
   });
 
-export const readMaster = createServerFn({ method: "GET" }).handler(async (): Promise<MasterBook | null> => {
-  const { readFile } = await import("node:fs/promises");
-  const { join } = await import("node:path");
-  try {
-    const raw = await readFile(join(process.cwd(), FILE), "utf8");
-    const parsed = JSON.parse(raw) as MasterBook;
-    if (!parsed || !Array.isArray(parsed.lots)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-});
+export const readMaster = createServerFn({ method: "GET" }).handler(async (): Promise<MasterBook | null> => readSharedBook());
 
 export const writeMaster = createServerFn({ method: "POST" })
   .validator((data: MasterBook) => {
@@ -113,46 +171,32 @@ export const writeMaster = createServerFn({ method: "POST" })
     };
   })
   .handler(async ({ data }) => {
-    const { mkdir, readFile, writeFile } = await import("node:fs/promises");
-    const { dirname, join } = await import("node:path");
-    const file = join(process.cwd(), FILE);
-    await mkdir(dirname(file), { recursive: true });
-    const lotsBody = JSON.stringify(data.lots);
-    try {
-      const current = JSON.parse(await readFile(file, "utf8")) as MasterBook;
-      if (Array.isArray(current.lots)) {
-        const previous = new Map(current.lots.map((lot) => [String((lot as { id?: string }).id), lot]));
-        const merged = data.lots.map((lot) => {
-          const older = previous.get(String((lot as { id?: string }).id));
-          if (!older || typeof older !== "object") return lot;
-          const next = { ...(older as object), ...(lot as object) } as { noMow?: string };
-          const thin = Object.keys(lot as object).length < 40;
-          const oldMow = (older as { noMow?: string }).noMow;
-          if (thin && !next.noMow && (oldMow === "Yes" || oldMow === "No")) next.noMow = oldMow;
-          return next;
-        });
-        const seen = new Set(merged.map((lot) => String((lot as { id?: string }).id)));
-        for (const lot of current.lots) {
-          const id = String((lot as { id?: string }).id);
-          if (!seen.has(id)) merged.push(lot);
-        }
-        const store = data.store ?? current.store;
-        if (JSON.stringify(current.lots) === JSON.stringify(merged) && JSON.stringify(current.bills ?? null) === JSON.stringify(data.bills ?? current.bills ?? null) && JSON.stringify(current.mowings ?? null) === JSON.stringify(data.mowings ?? current.mowings ?? null) && JSON.stringify(current.board ?? null) === JSON.stringify(data.board ?? current.board ?? null) && JSON.stringify(current.store ?? null) === JSON.stringify(store ?? null)) {
-          return { ok: true as const, count: merged.length };
-        }
-        await archiveBook(current);
-        const body = `${JSON.stringify({ saved: data.saved, lots: merged, bills: data.bills ?? current.bills, mowings: data.mowings ?? current.mowings, board: data.board ?? current.board, store })}\n`;
-        await writeFile(file, body);
+    const current = await readSharedBook();
+    if (current && Array.isArray(current.lots)) {
+      const previous = new Map(current.lots.map((lot) => [String((lot as { id?: string }).id), lot]));
+      const merged = data.lots.map((lot) => {
+        const older = previous.get(String((lot as { id?: string }).id));
+        if (!older || typeof older !== "object") return lot;
+        const next = { ...(older as object), ...(lot as object) } as { noMow?: string };
+        const thin = Object.keys(lot as object).length < 40;
+        const oldMow = (older as { noMow?: string }).noMow;
+        if (thin && !next.noMow && (oldMow === "Yes" || oldMow === "No")) next.noMow = oldMow;
+        return next;
+      });
+      const seen = new Set(merged.map((lot) => String((lot as { id?: string }).id)));
+      for (const lot of current.lots) {
+        const id = String((lot as { id?: string }).id);
+        if (!seen.has(id)) merged.push(lot);
+      }
+      const store = data.store ?? current.store;
+      if (JSON.stringify(current.lots) === JSON.stringify(merged) && JSON.stringify(current.bills ?? null) === JSON.stringify(data.bills ?? current.bills ?? null) && JSON.stringify(current.mowings ?? null) === JSON.stringify(data.mowings ?? current.mowings ?? null) && JSON.stringify(current.board ?? null) === JSON.stringify(data.board ?? current.board ?? null) && JSON.stringify(current.store ?? null) === JSON.stringify(store ?? null)) {
         return { ok: true as const, count: merged.length };
       }
-      if (JSON.stringify(current.lots) === lotsBody) {
-        return { ok: true as const, count: data.lots.length };
-      }
-    } catch {
-      /* the file is created below */
+      await archiveBook(current);
+      await writeSharedBook({ saved: data.saved, lots: merged, bills: data.bills ?? current.bills, mowings: data.mowings ?? current.mowings, board: data.board ?? current.board, store });
+      return { ok: true as const, count: merged.length };
     }
-    const body = `${JSON.stringify({ saved: data.saved, lots: data.lots, bills: data.bills, mowings: data.mowings, board: data.board, store: data.store })}\n`;
-    await writeFile(file, body);
+    await writeSharedBook({ saved: data.saved, lots: data.lots, bills: data.bills, mowings: data.mowings, board: data.board, store: data.store });
     return { ok: true as const, count: data.lots.length };
   });
 
@@ -162,20 +206,10 @@ export const saveBills = createServerFn({ method: "POST" })
     return { bills: data.bills };
   })
   .handler(async ({ data }) => {
-    const { mkdir, readFile, writeFile } = await import("node:fs/promises");
-    const { dirname, join } = await import("node:path");
-    const file = join(process.cwd(), FILE);
-    await mkdir(dirname(file), { recursive: true });
-    let book: MasterBook = { saved: new Date().toISOString(), lots: [] };
-    try {
-      const current = JSON.parse(await readFile(file, "utf8")) as MasterBook;
-      if (current && Array.isArray(current.lots)) book = current;
-    } catch {
-      /* a new register is created with the bills */
-    }
+    const current = await readSharedBook();
+    const book: MasterBook = current && Array.isArray(current.lots) ? current : { saved: new Date().toISOString(), lots: [] };
     if (JSON.stringify(book.bills ?? null) === JSON.stringify(data.bills)) return { ok: true as const };
-    book = { ...book, saved: new Date().toISOString(), bills: data.bills };
-    await writeFile(file, `${JSON.stringify(book)}\n`);
+    await writeSharedBook({ ...book, saved: new Date().toISOString(), bills: data.bills });
     return { ok: true as const };
   });
 
@@ -185,20 +219,10 @@ export const saveMowings = createServerFn({ method: "POST" })
     return { mowings: data.mowings };
   })
   .handler(async ({ data }) => {
-    const { mkdir, readFile, writeFile } = await import("node:fs/promises");
-    const { dirname, join } = await import("node:path");
-    const file = join(process.cwd(), FILE);
-    await mkdir(dirname(file), { recursive: true });
-    let book: MasterBook = { saved: new Date().toISOString(), lots: [] };
-    try {
-      const current = JSON.parse(await readFile(file, "utf8")) as MasterBook;
-      if (current && Array.isArray(current.lots)) book = current;
-    } catch {
-      /* a new register is created with the mowings */
-    }
+    const current = await readSharedBook();
+    const book: MasterBook = current && Array.isArray(current.lots) ? current : { saved: new Date().toISOString(), lots: [] };
     if (JSON.stringify(book.mowings ?? null) === JSON.stringify(data.mowings)) return { ok: true as const };
-    book = { ...book, saved: new Date().toISOString(), mowings: data.mowings };
-    await writeFile(file, `${JSON.stringify(book)}\n`);
+    await writeSharedBook({ ...book, saved: new Date().toISOString(), mowings: data.mowings });
     return { ok: true as const };
   });
 
@@ -208,19 +232,9 @@ export const saveBoard = createServerFn({ method: "POST" })
     return { board: data.board };
   })
   .handler(async ({ data }) => {
-    const { mkdir, readFile, writeFile } = await import("node:fs/promises");
-    const { dirname, join } = await import("node:path");
-    const file = join(process.cwd(), FILE);
-    await mkdir(dirname(file), { recursive: true });
-    let book: MasterBook = { saved: new Date().toISOString(), lots: [] };
-    try {
-      const current = JSON.parse(await readFile(file, "utf8")) as MasterBook;
-      if (current && Array.isArray(current.lots)) book = current;
-    } catch {
-      /* a new register is created with the board */
-    }
+    const current = await readSharedBook();
+    const book: MasterBook = current && Array.isArray(current.lots) ? current : { saved: new Date().toISOString(), lots: [] };
     if (JSON.stringify(book.board ?? null) === JSON.stringify(data.board)) return { ok: true as const };
-    book = { ...book, saved: new Date().toISOString(), board: data.board };
-    await writeFile(file, `${JSON.stringify(book)}\n`);
+    await writeSharedBook({ ...book, saved: new Date().toISOString(), board: data.board });
     return { ok: true as const };
   });

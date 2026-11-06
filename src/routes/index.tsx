@@ -15,6 +15,7 @@ import { addBusinessAttachment, deleteBusinessAttachment, deleteBusinessTask, li
 export const Route = createFileRoute("/")({ component: Home });
 
 const STORAGE_KEY = "magnolia-lot-edits";
+const DIRTY_KEY = "magnolia-lot-dirty";
 const SESSION_KEY = "magnolia-session";
 const REMEMBER_KEY = "magnolia-login-remember";
 const LANDLORD_KEY = "magnolia-landlord-pass";
@@ -145,10 +146,16 @@ function lotChangeText(prev: Lot | undefined, next: Lot) {
   return changed.slice(0, 8).join(", ");
 }
 
-function rememberLots(lots: Lot[]) {
+function rememberLots(lots: Lot[], savedAt?: string) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(lots));
-    localStorage.setItem(STORAGE_AT, new Date().toISOString());
+    if (savedAt) {
+      localStorage.setItem(STORAGE_AT, savedAt);
+      localStorage.removeItem(DIRTY_KEY);
+    } else {
+      localStorage.setItem(STORAGE_AT, new Date().toISOString());
+      localStorage.setItem(DIRTY_KEY, "1");
+    }
   } catch {
     /* the master file is the copy that matters */
   }
@@ -254,6 +261,12 @@ async function pushMaster(lots: Lot[]) {
   try {
     await writeMaster({ data: masterPayload(lots) });
     reportSync("synced");
+    try {
+      localStorage.setItem(STORAGE_AT, new Date().toISOString());
+      localStorage.removeItem(DIRTY_KEY);
+    } catch {
+      /* the shared copy is already saved */
+    }
     return true;
   } catch {
     reportSync("offline");
@@ -2358,19 +2371,20 @@ function Home() {
     void (async () => {
       const local = loadLots();
       let next = local;
+      let master: RegisterBook | null = null;
       try {
-        const master = await readRegister();
-        let localAt = "";
-        let hadLocal = false;
+        master = await readRegister();
+        let dirty = false;
         try {
-          hadLocal = Boolean(localStorage.getItem(STORAGE_KEY));
-          localAt = localStorage.getItem(STORAGE_AT) ?? "";
+          dirty = localStorage.getItem(DIRTY_KEY) === "1";
         } catch {
-          localAt = "";
+          dirty = false;
         }
-        const masterStore = master?.store;
-        const forced = Boolean(master?.force);
-        if (master?.lots?.length && !forced && hadLocal && localAt && master.saved && localAt > master.saved) {
+        if (master?.lots?.length && !dirty) {
+          if (master.store) restoreStore(master.store);
+          next = (master.lots as Lot[]).map((lot) => withEmptyMow(lot));
+          rememberLots(next, master.saved);
+        } else if (master?.lots?.length && dirty) {
           const byId = new Map((master.lots as Lot[]).map((lot) => [lot.id, lot]));
           const blank = (value: unknown) => value == null || value === "" || (Array.isArray(value) && value.length === 0);
           next = local.map((lot) => {
@@ -2385,16 +2399,13 @@ function Home() {
             }
             return withEmptyMow(merged);
           });
-        } else if (master?.lots?.length) {
-          if (!hadLocal && masterStore) restoreStore(masterStore);
-          next = (master.lots as Lot[]).map((lot) => withEmptyMow(lot));
         } else await pushMaster(local);
       } catch {
         /* open the browser copy if the master file cannot be read */
       }
       if (cancel) return;
       setLots(next);
-      rememberLots(next);
+      if (localStorage.getItem(DIRTY_KEY) !== "1" && master?.saved) rememberLots(next, master.saved);
       masterReady.current = true;
       hydratedRef.current = true;
       setHydrated(true);
@@ -2415,9 +2426,14 @@ function Home() {
 
   const lotsRef = useRef(lots);
   lotsRef.current = lots;
+  const skipSync = useRef(true);
 
   useEffect(() => {
     if (!hydrated || !masterReady.current) return;
+    if (skipSync.current) {
+      skipSync.current = false;
+      return;
+    }
     const id = window.setTimeout(() => {
       rememberLots(lotsRef.current);
       queueMaster(lotsRef.current);
