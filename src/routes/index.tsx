@@ -44,17 +44,17 @@ function saveResets(rows: ResetAsk[]) {
 const LANDLORD_USERS = ["Clint", "Colt", "Greg", "Jane", "Amanda"] as const;
 const MANAGER_USERS = ["Belkis"] as const;
 
-type Session = { role: "landlord"; user: (typeof LANDLORD_USERS)[number] } | { role: "resident"; lotId: string } | { role: "vendor"; vendorId: string } | { role: "maintenance" } | { role: "manager"; user: (typeof MANAGER_USERS)[number] };
+type Session = { role: "landlord"; user: string } | { role: "resident"; lotId: string } | { role: "vendor"; vendorId: string } | { role: "maintenance" } | { role: "manager"; user: string };
 type HoaItem = { id: string; text: string; done: boolean };
 
 function loadSession(): Session | null {
   try {
     const raw = JSON.parse(localStorage.getItem(SESSION_KEY) ?? "null") as Session | null;
-    if (raw?.role === "landlord" && LANDLORD_USERS.includes(raw.user)) return { role: "landlord", user: raw.user };
+    if (raw?.role === "landlord" && typeof raw.user === "string" && raw.user.trim()) return { role: "landlord", user: raw.user.trim() };
     if (raw?.role === "resident" && raw.lotId) return raw;
     if (raw?.role === "vendor" && raw.vendorId) return raw;
     if (raw?.role === "maintenance") return { role: "maintenance" };
-    if (raw?.role === "manager") return { role: "manager", user: "Belkis" };
+    if (raw?.role === "manager" && typeof raw.user === "string" && raw.user.trim()) return { role: "manager", user: raw.user.trim() };
   } catch {
     /* show the login */
   }
@@ -2351,8 +2351,7 @@ function Home() {
         }
         const masterStore = master?.store;
         const forced = Boolean(master?.force);
-        const remoteRicher = Boolean(master?.lots?.length && bookRichness(master.lots) > bookRichness(local) + 3);
-        if (master?.lots?.length && !forced && hadLocal && !remoteRicher && localAt && master.saved && localAt > master.saved) {
+        if (master?.lots?.length && !forced && hadLocal && localAt && master.saved && localAt > master.saved) {
           const byId = new Map((master.lots as Lot[]).map((lot) => [lot.id, lot]));
           const blank = (value: unknown) => value == null || value === "" || (Array.isArray(value) && value.length === 0);
           next = local.map((lot) => {
@@ -2368,7 +2367,7 @@ function Home() {
             return withEmptyMow(merged);
           });
         } else if (master?.lots?.length) {
-          if (masterStore) restoreStore(masterStore);
+          if (!hadLocal && masterStore) restoreStore(masterStore);
           next = (master.lots as Lot[]).map((lot) => withEmptyMow(lot));
         } else await pushMaster(local);
       } catch {
@@ -3381,7 +3380,6 @@ const REGISTER_COLUMNS: RegisterCol[] = [
   { label: "Single or double", kind: "homeWide" },
   { label: "Inspection date", kind: "field", field: "inspectionDate" },
   { label: "Inspection notes", kind: "field", field: "inspectionNotes" },
-  { label: "Last four", kind: "field", field: "social4" },
 ];
 
 const SHORT_COLUMNS: RegisterCol[] = [
@@ -3392,7 +3390,6 @@ const SHORT_COLUMNS: RegisterCol[] = [
   { label: "MOW", kind: "mow" },
   { label: "Rent", kind: "field", field: "rent" },
   { label: "Notes", kind: "field", field: "issues" },
-  { label: "Last four", kind: "field", field: "social4" },
 ];
 
 const HOME_COLUMNS: RegisterCol[] = [
@@ -3669,19 +3666,6 @@ const RegisterCell = memo(function RegisterCell({
       </td>
     );
   }
-  if (col.kind === "field" && col.field === "social4") {
-    return (
-      <td onClick={stop}>
-        <input
-          className="cell-edit"
-          inputMode="numeric"
-          maxLength={4}
-          value={item.social4 ?? ""}
-          onChange={(e) => onSave({ ...item, social4: e.target.value.replace(/\D/g, "").slice(0, 4) })}
-        />
-      </td>
-    );
-  }
   if (col.kind === "field" && col.field === "renter") {
     const value = ["Renter", "Owner", "Rent-to-Own"].includes(item.renter) ? item.renter : "";
     return (
@@ -3843,7 +3827,12 @@ function LoginScreen({ lots, onEnter }: { lots: Lot[]; onEnter: (next: Session) 
     setError("");
     setSent("");
     setChangeOpen(false);
-    if (next === "manager") setLandlordName("Belkis");
+    if (next === "manager") {
+      if (!(MANAGER_USERS as readonly string[]).includes(landlordName)) setLandlordName("Belkis");
+    }
+    if (next === "landlord") {
+      if (landlordName && !(LANDLORD_USERS as readonly string[]).includes(landlordName)) setLandlordName("");
+    }
   }
   function remember(next: RememberedLogin) {
     saveRemembered(next);
@@ -3872,8 +3861,8 @@ function LoginScreen({ lots, onEnter }: { lots: Lot[]; onEnter: (next: Session) 
     setError("");
     if (!mode) return;
     if (mode === "landlord") {
-      if (!LANDLORD_USERS.includes(landlordName as (typeof LANDLORD_USERS)[number])) {
-        setError("Choose Clint, Colt, Greg, Jane, or Amanda.");
+      if (!landlordName.trim()) {
+        setError("Choose a name.");
         return;
       }
       if (password !== landlordPassword()) {
@@ -3883,8 +3872,8 @@ function LoginScreen({ lots, onEnter }: { lots: Lot[]; onEnter: (next: Session) 
       if (nextPass.trim()) {
         try { localStorage.setItem(LANDLORD_KEY, nextPass.trim()); } catch { /* keep the typed password for this sign-in */ }
       }
-      onEnter({ role: "landlord", user: landlordName as (typeof LANDLORD_USERS)[number] });
-      remember({ mode: "landlord", landlordName, address, username, password });
+      onEnter({ role: "landlord", user: landlordName.trim() });
+      remember({ mode: "landlord", landlordName: landlordName.trim(), address, username, password });
       return;
     }
     if (mode === "maintenance") {
@@ -3897,16 +3886,16 @@ function LoginScreen({ lots, onEnter }: { lots: Lot[]; onEnter: (next: Session) 
       return;
     }
     if (mode === "manager") {
-      if (landlordName !== "Belkis") {
-        setError("Choose Belkis.");
+      if (!landlordName.trim()) {
+        setError("Choose a name.");
         return;
       }
       if (password !== landlordPassword()) {
         setError("That password is not right.");
         return;
       }
-      onEnter({ role: "manager", user: "Belkis" });
-      remember({ mode: "manager", landlordName: "Belkis", address, username, password });
+      onEnter({ role: "manager", user: landlordName.trim() });
+      remember({ mode: "manager", landlordName: landlordName.trim(), address, username, password });
       return;
     }
     if (mode === "vendor") {
@@ -3961,11 +3950,15 @@ function LoginScreen({ lots, onEnter }: { lots: Lot[]; onEnter: (next: Session) 
         ))}
       </div>
       {mode === "landlord" || mode === "manager" ? (
-        <div className="login-names" role="group" aria-label="Username">
-          {(mode === "manager" ? MANAGER_USERS : LANDLORD_USERS).map((name) => (
-            <button key={name} type="button" className={landlordName === name ? "login-name is-on" : "login-name"} aria-pressed={landlordName === name} onClick={() => setLandlordName(name)}>{name}</button>
-          ))}
-        </div>
+        <label>
+          Name
+          <select value={landlordName} onChange={(e) => setLandlordName(e.target.value)}>
+            <option value="">Choose</option>
+            {(mode === "manager" ? MANAGER_USERS : LANDLORD_USERS).map((name) => (
+              <option key={name} value={name}>{name}</option>
+            ))}
+          </select>
+        </label>
       ) : null}
       {mode === "resident" ? (
         <label>Address number<input name="username" value={address} inputMode="numeric" autoComplete="username" onChange={(e) => setAddress(e.target.value)} /></label>
@@ -3986,7 +3979,7 @@ function LoginScreen({ lots, onEnter }: { lots: Lot[]; onEnter: (next: Session) 
         <label>New landlord password<input type="password" value={nextPass} placeholder="Leave blank to keep it" autoComplete="new-password" onChange={(e) => setNextPass(e.target.value)} /></label>
       ) : null}
       {mode === "resident" ? <p className="login-explain">Use your address number and the password the park gave you. That password is your first initial, your last initial, your last four, then @&. You can see the map and your own home. Changes wait for Clint Horne to approve them.</p> : null}
-      {mode === "manager" ? <p className="login-explain">Choose Belkis and use the landlord password. This sign-in is the map, mow, maintenance, the plant, and vendors.</p> : null}
+      {mode === "manager" ? <p className="login-explain">Choose a name and use the landlord password. This sign-in is the map, mow, maintenance, the plant, and vendors.</p> : null}
       {mode === "vendor" ? <p className="login-explain">The username is the first word of your company name. Leave the password blank. You can upload liability, license, and workers comp, and see the map with the name, address, and lot number.</p> : null}
       {error ? <p className="login-error">{error}</p> : null}
       {sent ? <p className="quiet">{sent}</p> : null}
@@ -4610,10 +4603,6 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
           </div>
           <LotExtras values={lot} part="personal" onChange={save} />
           <div className="pet-block">
-            <label className="wiring-field">
-              <span>Last four</span>
-              <input value={lot.social4 ?? ""} inputMode="numeric" maxLength={4} autoComplete="off" placeholder="0000" onChange={(e) => save({ social4: e.target.value.replace(/\D/g, "").slice(0, 4) })} />
-            </label>
             <label className="wiring-field">
               <span>Resident password</span>
               <input value={lot.residentPass ?? ""} autoComplete="off" placeholder={residentPassword({ ...lot, residentPass: "" }) || "First initial, last initial, last four, @&"} onChange={(e) => save({ residentPass: e.target.value })} />
@@ -5356,7 +5345,6 @@ function TodoBoard({ lots, onOpen, onSave }: { lots: Lot[]; onOpen: (id: string)
   return (
     <div className="todo">
       <div className="todo-head">
-        <h2>By notes</h2>
         <div className="seg">
           <button className="filter" type="button" aria-pressed>
             Open{openItems.length ? ` ${openItems.length}` : ""}
@@ -5402,7 +5390,6 @@ function TodoBoard({ lots, onOpen, onSave }: { lots: Lot[]; onOpen: (id: string)
           </div>
         </section>
       ) : null}
-      <HoaBoard />
       {shown.length === 0 ? null : (
         noteBands(shown).map(([label, group]) => (
           <section key={label}>
@@ -5809,9 +5796,74 @@ function HeatBoard({ lots, scoped, selected, onOpen, mini = false, dropLot = "",
   return (
     <div className="todo heat-board">
       <div className="financial-window-actions">
+        <div className="heat-filter-row">
+          <div className="map-slot heat-metric-drop">
+            <button className="filter" type="button" aria-expanded={metricsOpen} onClick={() => { setLotsOpen(false); setMetricsOpen((open) => !open); }}>
+              {metricLabel} ▾
+            </button>
+            {metricsOpen ? (
+              <div className="map-drop filter-checks" role="group" aria-label="Financial filters">
+                {HEAT_METRICS.map(([id, name]) => (
+                  <label key={id}>
+                    <input
+                      type="checkbox"
+                      checked={metric === id}
+                      onChange={() => setMetric((current) => (current === id ? "overall" : id))}
+                    />
+                    {name}
+                  </label>
+                ))}
+              </div>
+            ) : null}
+          </div>
+          <div className="map-slot heat-metric-drop">
+            <button className="filter" type="button" aria-expanded={lotsOpen} onClick={() => { setMetricsOpen(false); setLotsOpen((open) => !open); }}>
+              {lotFilterLabel} ▾
+            </button>
+            {lotsOpen ? (
+              <div className="map-drop filter-checks" role="group" aria-label="Lot filters">
+                <label>
+                  <input type="checkbox" checked={lotFilters.length === 0} onChange={() => setLotFilters([])} />
+                  All
+                </label>
+                {lotFilterNames.map(([id, name]) => (
+                  <label key={id}>
+                    <input
+                      type="checkbox"
+                      checked={lotFilters.includes(id)}
+                      onChange={() => setLotFilters((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]))}
+                    />
+                    {name}
+                  </label>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        </div>
         <button type="button" className="tab" onClick={() => { const url = new URL(window.location.href); url.searchParams.set("view", "heat"); window.open(url.toString(), "_blank", "noopener,noreferrer"); }}>
           Open financial dashboard in new window ↗
         </button>
+      </div>
+      <div className="heat-legend">
+        {HEAT_STOPS.map((stop) => (
+          <span key={stop.label}>
+            <i style={{ background: stop.color }} />
+            {stop.label}
+          </span>
+        ))}
+        <span>
+          <i style={{ background: "#d5d0c8" }} />
+          No figure
+        </span>
+        <span className="money-totals">{metric === "roi" ? "Profit" : metricLabel} <b>{metricText}</b></span>
+      </div>
+      <div className="map-stack">
+        {([1, 2, 3] as const).map((id) => (
+          <section key={id} className="map-block">
+            <h2>{SHEET_COPY[id].title}</h2>
+            <PlatMap sheet={id} query="" filter={lotFilters.length ? lotFilters : "all"} selected={selected} lots={lots} heat={paint} onSelect={onOpen} />
+          </section>
+        ))}
       </div>
       <section className={poolsOpen ? "expense-pools" : "expense-pools is-collapsed"} aria-label="Annual expense assumptions">
         <button type="button" className="expense-pools-head" aria-expanded={poolsOpen} onClick={() => setPoolsOpen((open) => !open)}>
@@ -5845,73 +5897,6 @@ function HeatBoard({ lots, scoped, selected, onOpen, mini = false, dropLot = "",
           </>
         ) : null}
       </section>
-      <div className="heat-filter-row">
-      <div className="map-slot heat-metric-drop">
-        <button className="filter" type="button" aria-expanded={metricsOpen} onClick={() => { setLotsOpen(false); setMetricsOpen((open) => !open); }}>
-          {metricLabel} ▾
-        </button>
-        {metricsOpen ? (
-          <div className="map-drop filter-checks" role="group" aria-label="Financial filters">
-            {HEAT_METRICS.map(([id, name]) => (
-              <label key={id}>
-                <input
-                  type="checkbox"
-                  checked={metric === id}
-                  onChange={() => setMetric((current) => (current === id ? "overall" : id))}
-                />
-                {name}
-              </label>
-            ))}
-          </div>
-        ) : null}
-      </div>
-      <div className="map-slot heat-metric-drop">
-        <button className="filter" type="button" aria-expanded={lotsOpen} onClick={() => { setMetricsOpen(false); setLotsOpen((open) => !open); }}>
-          {lotFilterLabel} ▾
-        </button>
-        {lotsOpen ? (
-          <div className="map-drop filter-checks" role="group" aria-label="Lot filters">
-            <label>
-              <input type="checkbox" checked={lotFilters.length === 0} onChange={() => setLotFilters([])} />
-              All
-            </label>
-            {lotFilterNames.map(([id, name]) => (
-              <label key={id}>
-                <input
-                  type="checkbox"
-                  checked={lotFilters.includes(id)}
-                  onChange={() => setLotFilters((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]))}
-                />
-                {name}
-              </label>
-            ))}
-          </div>
-        ) : null}
-      </div>
-      </div>
-      <div className="money-totals">
-        <span>{metric === "roi" ? "Profit" : metricLabel} <b>{metricText}</b></span>
-      </div>
-      <div className="heat-legend">
-        {HEAT_STOPS.map((stop) => (
-          <span key={stop.label}>
-            <i style={{ background: stop.color }} />
-            {stop.label}
-          </span>
-        ))}
-        <span>
-          <i style={{ background: "#d5d0c8" }} />
-          No figure
-        </span>
-      </div>
-      <div className="map-stack">
-        {([1, 2, 3] as const).map((id) => (
-          <section key={id} className="map-block">
-            <h2>{SHEET_COPY[id].title}</h2>
-            <PlatMap sheet={id} query="" filter={lotFilters.length ? lotFilters : "all"} selected={selected} lots={lots} heat={paint} onSelect={onOpen} />
-          </section>
-        ))}
-      </div>
     </div>
   );
 }
