@@ -1114,27 +1114,45 @@ h1 {
 
 .head-address {
   display: grid;
-  grid-template-columns: 1fr 3fr;
-  gap: 8px;
-  align-items: end;
+  gap: 4px;
 }
-.head-address label {
-  display: grid;
-  justify-items: stretch;
-}
-.head-address span,
-.lot-head .head-address .label-row {
+.head-top {
   display: flex;
-  justify-content: center;
-  text-align: center;
-  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
-
+.lot-head .head-top .label-row {
+  width: auto;
+  justify-content: flex-start;
+  align-items: center;
+  margin: 0 0 0 0.15em;
+  gap: 10px;
+}
+.head-lines {
+  display: grid;
+  grid-template-columns: 5.5rem 1fr;
+  gap: 8px;
+}
+.head-address .head-lot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 0 auto;
+  flex: 0 0 auto;
+}
+.head-address .head-lot span {
+  display: inline;
+  width: auto;
+}
 .head-lot input {
+  width: 3.4rem;
   font-family: var(--font-serif);
-  font-size: 2rem;
-  font-weight: 600;
+  font-size: 0.95rem;
+  font-weight: 700;
   line-height: 1;
+  text-align: center;
+  padding: 2px 4px;
 }
 
 .panel .lot-head .head-address input.address-num,
@@ -1153,9 +1171,13 @@ h1 {
   text-align: center;
 }
 
-.panel .lot-head .head-lot input,
-.panel .lot-head .head-lot input:focus {
-  font-size: 1.05rem;
+.panel .lot-head .head-address .head-lot input,
+.panel .lot-head .head-address .head-lot input:focus {
+  font-size: 0.95rem;
+  font-weight: 800;
+  width: 3.4rem;
+  text-align: center;
+  padding: 2px 4px;
 }
 
 .detail-tabs {
@@ -1258,13 +1280,40 @@ h1 {
   flex: 1;
 }
 
+.panel .lot-head .phone-field input,
+.panel .lot-head .phone-field input:focus {
+  font-family: var(--font-serif);
+  font-size: 40px;
+  font-weight: 900;
+  color: #1c1916;
+  letter-spacing: 0.01em;
+  line-height: 1.05;
+}
+
+.email-field input {
+  max-width: 210px;
+  font-size: 12px;
+  padding: 2px 6px;
+}
+
 .phone-line a {
-  height: 36px;
-  padding: 0 12px;
+  height: 22px;
+  padding: 0 7px;
   display: inline-flex;
   align-items: center;
   text-decoration: none;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.contact-stack {
+  display: grid;
+  gap: 8px;
+}
+
+.contact-stack label {
+  display: grid;
+  gap: 4px;
 }
 
 .fold {
@@ -1504,10 +1553,18 @@ h1 {
   font-weight: 700;
 }
 
+.notes-and-names {
+  display: grid;
+  gap: 4px;
+}
+
+.notes-and-names .name-residents {
+  margin-top: 0;
+}
+
 .name-residents {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
   margin-top: 8px;
 }
 
@@ -2112,6 +2169,8 @@ h1 {
 }
 
 .panel .pet-row input,
+.panel .phone-field input,
+.panel .email-field input,
 .panel .wiring-field input,
 .panel .wiring-field textarea,
 .panel .mow-select,
@@ -2125,6 +2184,8 @@ h1 {
 }
 
 .panel .pet-row input:focus,
+.panel .phone-field input:focus,
+.panel .email-field input:focus,
 .panel .wiring-field input:focus,
 .panel .wiring-field textarea:focus,
 .panel .mow-select:focus,

@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getSql } from "@/lib/db";
+import { dbSource, getSql } from "@/lib/db";
 
 export type SerializableValue = string | number | boolean | null | SerializableValue[] | { [key: string]: SerializableValue | undefined };
 
@@ -62,34 +62,34 @@ async function writeDbBook(book: MasterBook) {
 }
 
 async function readSharedBook(): Promise<MasterBook | null> {
-  const [db, file] = await Promise.all([readDbBook(), readFileBook()]);
-  if (db.ok && db.book && file) return String(db.book.saved) >= String(file.saved) ? db.book : file;
-  if (db.ok && !db.book && file) {
+  const db = await readDbBook();
+  if (db.ok && db.book) return db.book;
+  const file = await readFileBook();
+  if (!file) return db.book;
+  if (db.ok) {
     try {
       await writeDbBook(file);
     } catch {
       /* the file copy still loads */
     }
-    return file;
   }
-  return db.book ?? file;
+  return file;
 }
 
 async function writeSharedBook(book: MasterBook) {
-  let stored = false;
+  let dbError: unknown = null;
   try {
     await writeDbBook(book);
-    stored = true;
-  } catch {
-    stored = false;
+  } catch (err) {
+    dbError = err;
   }
   try {
     await writeFileBook(book);
-    stored = true;
   } catch {
-    /* a published computer cannot keep the file, the database copy is the shared one */
+    if (dbError) throw dbError;
   }
-  if (!stored) throw new Error("The register could not be saved");
+  if (dbError && dbSource === "neon") throw dbError;
+  if (dbError && !dbError) throw dbError;
 }
 
 async function archiveBook(book: MasterBook) {
@@ -168,7 +168,7 @@ export const restoreVersion = createServerFn({ method: "POST" })
     return { saved, lots: archived.lots, count: archived.lots.length };
   });
 
-export const readMaster = createServerFn({ method: "GET" }).handler(async (): Promise<MasterBook | null> => readSharedBook());
+export const readMaster = createServerFn({ method: "POST" }).handler(async (): Promise<MasterBook | null> => readSharedBook());
 
 export const writeMaster = createServerFn({ method: "POST" })
   .validator((data: MasterBook) => {

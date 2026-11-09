@@ -109,13 +109,22 @@ function landlordPassword() {
   }
 }
 
+function formatPhone(value: string) {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  const digits = trimmed.replace(/\D/g, "");
+  const core = digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
+  if (core.length !== 10) return trimmed;
+  return `${core.slice(0, 3)}-${core.slice(3, 6)}-${core.slice(6)}`;
+}
+
 function residentPassword(lot: Lot) {
   const custom = (lot.residentPass ?? "").trim();
   if (custom) return custom;
   const person = nameParts((lot.name.split(/\s*\/\s*/)[0] ?? "").trim());
   const first = person.first.replace(/[^A-Za-z]/g, "").charAt(0).toUpperCase();
   const last = person.last.replace(/[^A-Za-z]/g, "").charAt(0).toUpperCase();
-  const four = (lot.social4 ?? "").replace(/\D/g, "").slice(-4);
+  const four = (lot.phone ?? "").replace(/\D/g, "").slice(-4);
   if (!first || !last || four.length !== 4) return "";
   return `${first}${last}${four}@&`;
 }
@@ -238,20 +247,13 @@ async function publishedBook(): Promise<RegisterBook | null> {
 }
 
 async function readRegister(): Promise<RegisterBook | null> {
-  let master: RegisterBook | null = null;
   try {
-    master = (await readMaster()) as RegisterBook | null;
+    const master = (await readMaster()) as RegisterBook | null;
+    if (master?.lots?.length) return master;
   } catch {
-    master = null;
+    /* the shared register is unreachable, use the published copy */
   }
-  const published = await publishedBook();
-  const books = [master, published].filter((book): book is RegisterBook => Boolean(book?.lots?.length));
-  books.sort((left, right) => {
-    const bySaved = String(right.saved ?? "").localeCompare(String(left.saved ?? ""));
-    if (bySaved) return bySaved;
-    return bookRichness(right.lots as Lot[]) - bookRichness(left.lots as Lot[]);
-  });
-  return books[0] ?? null;
+  return publishedBook();
 }
 
 async function pushMaster(lots: Lot[], changedIds?: string[]) {
@@ -318,7 +320,7 @@ function printPhoneList(items: Lot[]) {
       (item) => `<tr>
         <td>${escapeHtml(item.lot || "—")}</td>
         <td>${escapeHtml(item.name || "—")}</td>
-        <td>${escapeHtml(item.phone || "—")}</td>
+        <td>${escapeHtml(formatPhone(item.phone) || "—")}</td>
         <td>${escapeHtml([item.address, item.street].filter(Boolean).join(" ") || "—")}</td>
       </tr>`,
     )
@@ -2481,7 +2483,19 @@ function Home() {
     const pull = async () => {
       if (Date.now() < holdSyncUntil) return;
       if (sessionChanged.size) {
+        const kept = new Map(lotsRef.current.filter((lot) => sessionChanged.has(lot.id)).map((lot) => [lot.id, lot]));
         await pushMaster(lotsRef.current);
+        try {
+          const master = await readRegister();
+          if (!master?.lots?.length) return;
+          const next = (master.lots as Lot[]).map((lot) => kept.get(lot.id) ?? withEmptyMow(lot));
+          rememberLots(next, master.saved);
+          skipSync.current = true;
+          setLots(next);
+          reportSync("synced");
+        } catch {
+          /* the edit is still on this device */
+        }
         return;
       }
       let localAt = "";
@@ -2498,13 +2512,14 @@ function Home() {
         rememberLots(next, master.saved);
         skipSync.current = true;
         setLots(next);
+        reportSync("synced");
       } catch {
         /* keep the copy already on screen */
       }
     };
     const beat = window.setInterval(() => {
       void pull();
-    }, 15000);
+    }, 8000);
     const onFocus = () => {
       void pull();
     };
@@ -3601,7 +3616,9 @@ function registerText(item: Lot, col: RegisterCol): string {
   if (col.kind === "homeWide") return item.homeWide === "Single Wide" || item.homeWide === "Double Wide" ? item.homeWide : "";
   if (col.kind === "field") {
     const raw = item[col.field];
-    return typeof raw === "string" ? raw : "";
+    if (typeof raw !== "string") return "";
+    if (col.field === "phone" || col.field === "emergencyPhone" || col.field === "waitPhone") return formatPhone(raw);
+    return raw;
   }
   return "";
 }
@@ -4074,7 +4091,7 @@ function LoginScreen({ lots, onEnter }: { lots: Lot[]; onEnter: (next: Session) 
       return;
     }
     if (!lot) {
-      setError(matches.every((item) => !residentPassword(item)) ? "That address needs a first name, last name, and the last four before the default password works." : "That password does not match this address.");
+      setError(matches.every((item) => !residentPassword(item)) ? "That address needs a first name, last name, and the last four of the phone number before the default password works." : "That password does not match this address.");
       return;
     }
     onEnter({ role: "resident", lotId: lot.id });
@@ -4131,7 +4148,7 @@ function LoginScreen({ lots, onEnter }: { lots: Lot[]; onEnter: (next: Session) 
       {mode === "landlord" && changeOpen ? (
         <label>New landlord password<input type="password" value={nextPass} placeholder="Leave blank to keep it" autoComplete="new-password" onChange={(e) => setNextPass(e.target.value)} /></label>
       ) : null}
-      {mode === "resident" ? <p className="login-explain">Use your address number and the password the park gave you. That password is your first initial, your last initial, your last four, then @&. You can see the map and your own home. Changes wait for Clint Horne to approve them.</p> : null}
+      {mode === "resident" ? <p className="login-explain">Use your address number and the password the park gave you. That password is your first initial, your last initial, the last four of your phone number, then @&. You can see the map and your own home. Changes wait for Clint Horne to approve them.</p> : null}
       {mode === "manager" ? <p className="login-explain">Choose a name and use the landlord password. This sign-in is the map, mow, maintenance, the plant, and vendors.</p> : null}
       {mode === "vendor" ? <p className="login-explain">The username is the first word of your company name. Leave the password blank. You can upload liability, license, and workers comp, and see the map with the name, address, and lot number.</p> : null}
       {error ? <p className="login-error">{error}</p> : null}
@@ -4608,34 +4625,43 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
       {current.managerRequest ? <ManagerApproval lot={current} onSave={save} /> : null}
       <div className="lot-head">
         <div className="head-address">
-          <label>
+          <div className="head-top">
             <span className="label-row">
               Address
               <button className="mini" type="button" onClick={copyAddress}>
                 {copied ? "Copied" : "Copy"}
               </button>
+              Street
             </span>
+            <label className="head-lot">
+              <span>Lot</span>
+              <input value={lot.lot} onChange={(e) => save({ lot: e.target.value })} />
+            </label>
+          </div>
+          <div className="head-lines">
             <input className="address-num" value={lot.address} onChange={(e) => save({ address: e.target.value })} />
-          </label>
-          <label>
-            <span>Street</span>
             <input className="street-name" value={lot.street} onChange={(e) => save({ street: e.target.value })} />
-          </label>
+          </div>
         </div>
-        <label className="head-lot">
-          <span>Lot</span>
-          <input value={lot.lot} onChange={(e) => save({ lot: e.target.value })} />
-        </label>
         <label className="head-name">
           <span>Name</span>
           <textarea rows={1} value={lot.name} onChange={(e) => save({ name: e.target.value })} />
         </label>
         {/^yes$/i.test(lot.key.trim()) ? <p className="key-have">I have a key</p> : null}
-        <label className={noteIsToday(lot.issues) ? "head-notes is-today" : "head-notes"}>
-          <span>Notes</span>
-          <textarea rows={3} value={lot.issues} onChange={(e) => save({ issues: e.target.value })} />
+        <div className="notes-and-names">
+          <label className={noteIsToday(lot.issues) ? "head-notes is-today" : "head-notes"}>
+            <span>Notes</span>
+            <textarea rows={3} value={lot.issues} onChange={(e) => save({ issues: e.target.value })} />
+          </label>
+          <NameSplit name={lot.name} onChange={(name) => save({ name })} />
+        </div>
+        <label className="phone-field">
+          <span>Phone</span>
+          <span className="phone-line">
+            <input value={formatPhone(lot.phone)} onChange={(e) => save({ phone: formatPhone(e.target.value) })} />
+            {phoneDigits ? <a href={`tel:${phoneDigits}`}>Call</a> : null}
+          </span>
         </label>
-        <NameSplit name={lot.name} onChange={(name) => save({ name })} />
         <label className="head-status">
           <span>Status</span>
           <span className={`status-dot status-${lot.status.toLowerCase()}`} aria-hidden="true" />
@@ -4693,19 +4719,6 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
             <p className="pet-title">People</p>
             <div className="pet-row">
               <label>
-                <span>Phone</span>
-                <span className="phone-line">
-                  <input value={lot.phone} onChange={(e) => save({ phone: e.target.value })} />
-                  {phoneDigits ? <a href={`tel:${phoneDigits}`}>Call</a> : null}
-                </span>
-              </label>
-              <label>
-                <span>Email</span>
-                <input value={lot.email} onChange={(e) => save({ email: e.target.value })} />
-              </label>
-            </div>
-            <div className="pet-row">
-              <label>
                 <span>Renter / owner</span>
                 <select
                   className="mow-select"
@@ -4755,11 +4768,15 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
           </div>
           <LotExtras values={lot} part="personal" onChange={save} />
           <div className="pet-block">
+            <label className="email-field">
+              <span>Email</span>
+              <input value={lot.email} onChange={(e) => save({ email: e.target.value })} />
+            </label>
             <label className="wiring-field">
               <span>Resident password</span>
-              <input value={lot.residentPass ?? ""} autoComplete="off" placeholder={residentPassword({ ...lot, residentPass: "" }) || "First initial, last initial, last four, @&"} onChange={(e) => save({ residentPass: e.target.value })} />
+              <input value={lot.residentPass ?? ""} autoComplete="off" placeholder={residentPassword({ ...lot, residentPass: "" }) || "First initial, last initial, last four of phone, @&"} onChange={(e) => save({ residentPass: e.target.value })} />
             </label>
-            <p className="quiet">{(lot.residentPass ?? "").trim() ? "Custom password is on. Clear it to use the default." : residentPassword(lot) ? `Default password is ${residentPassword(lot)}` : "Default is first initial, last initial, last four, then @&."}</p>
+            <p className="quiet">{(lot.residentPass ?? "").trim() ? "Custom password is on. Clear it to use the default." : residentPassword(lot) ? `Default password is ${residentPassword(lot)} (last four of the phone number).` : "Default is first initial, last initial, last four of the phone number, then @&."}</p>
           </div>
         </>
       ) : null}
@@ -5728,7 +5745,7 @@ function AlertBoard({ lots, onOpen }: { lots: Lot[]; onOpen: (id: string) => voi
                   <span><b>Address</b> {[lot.address, lot.street].filter(Boolean).join(" ")}</span>
                   <span><b>Name</b> {displayName(lot) || "—"}</span>
                   <span><b>Email</b> {lot.email.trim() || "—"}</span>
-                  <span><b>Phone</b> {lot.phone.trim() || "—"}</span>
+                  <span><b>Phone</b> {formatPhone(lot.phone) || "—"}</span>
                 </button>
                 <div className="roll-actions">
                   <button className="print-map" type="button" disabled={!message || !lot.email.trim()} onClick={() => openMail(lot.email.trim(), picked[1], bodyFor(lot))}>

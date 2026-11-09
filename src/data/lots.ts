@@ -133,7 +133,7 @@ export function matchesFilter(lot: Lot, filter: LotFilter): boolean {
   if (filter === "empty") return lot.status === "Empty";
   if (filter === "occupied") return lot.status === "Occupied";
   if (filter === "issues") return lot.issues.trim().length > 0;
-  if (filter === "renters") return isRenterLot(lot);
+  if (filter === "renters") return lot.status !== "Empty" && isRenterLot(lot);
   if (filter === "owners") return lot.status === "Occupied" && !role.includes("renter") && !rentToOwn;
   if (filter === "no-owe") return lot.noMow === "Owe" || lot.noMow === "Owe-Mow" || /^no-owe$/i.test(lot.noMow);
   if (filter === "due") return dueState(lot.rentDue) === "due";
