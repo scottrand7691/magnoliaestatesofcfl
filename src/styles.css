@@ -1094,13 +1094,6 @@ h1 {
   resize: vertical;
 }
 
-.key-have {
-  margin: 0;
-  color: #1d4e89;
-  font-size: 13px;
-  font-weight: 750;
-}
-
 .head-notes textarea {
   min-height: 64px;
   resize: vertical;

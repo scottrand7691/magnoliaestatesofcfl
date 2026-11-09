@@ -2435,8 +2435,9 @@ function Home() {
         if (master?.lots?.length) {
           if (master.store) restoreStore(master.store);
           next = (master.lots as Lot[]).map((lot) => withEmptyMow(lot));
+          try { localStorage.removeItem(DIRTY_KEY); } catch { /* the shared register is the copy */ }
           rememberLots(next, master.saved);
-        } else await pushMaster(local, local.map((lot) => lot.id));
+        }
       } catch {
         /* open the browser copy if the master file cannot be read */
       }
@@ -2506,7 +2507,8 @@ function Home() {
       }
       try {
         const master = await readRegister();
-        if (!master?.lots?.length || !master.saved || (localAt && master.saved <= localAt)) return;
+        if (!master?.lots?.length || !master.saved) return;
+        if (localAt && master.saved <= localAt && localStorage.getItem(DIRTY_KEY) === "1") return;
         if (master.store) restoreStore(master.store);
         const next = (master.lots as Lot[]).map((lot) => withEmptyMow(lot));
         rememberLots(next, master.saved);
@@ -4647,7 +4649,6 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
           <span>Name</span>
           <textarea rows={1} value={lot.name} onChange={(e) => save({ name: e.target.value })} />
         </label>
-        {/^yes$/i.test(lot.key.trim()) ? <p className="key-have">I have a key</p> : null}
         <div className="notes-and-names">
           <label className={noteIsToday(lot.issues) ? "head-notes is-today" : "head-notes"}>
             <span>Notes</span>
