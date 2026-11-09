@@ -2537,6 +2537,19 @@ function Home() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!hydrated || !masterReady.current) return;
+    const pending = lotsRef.current.some((lot) => lot.managerRequest?.patch && Object.keys(lot.managerRequest.patch).length);
+    if (!pending) return;
+    setLots((prev) =>
+      prev.map((lot) => {
+        const patch = lot.managerRequest?.patch;
+        if (!patch || !Object.keys(patch).length) return lot;
+        return withEmptyMow({ ...lot, ...patch, id: lot.id, managerRequest: null });
+      }),
+    );
+  }, [hydrated, lots]);
+
   function syncNow() {
     setDataOpen(false);
     void pushMaster(lotsRef.current).then((ok) => {
@@ -2620,18 +2633,6 @@ function Home() {
     setQuery("");
     setMapsOpen(false);
   }, [vendorId]);
-
-  function queueManagerEdit(next: Lot) {
-    const base = lotsRef.current.find((item) => item.id === next.id);
-    if (!base) return;
-    const skip = new Set(["id", "managerRequest", "residentRequest", "rent", "lotRent", "homeRent", "rentInc2026", "rentInc2027", "deposit", "balance", "rentDue"]);
-    const patch: Partial<Lot> = {};
-    for (const key of Object.keys(next) as (keyof Lot)[]) {
-      if (skip.has(key)) continue;
-      if (JSON.stringify(base[key] ?? "") !== JSON.stringify(next[key] ?? "")) patch[key] = next[key] as never;
-    }
-    saveLot({ ...base, managerRequest: Object.keys(patch).length ? { at: new Date().toISOString(), patch } : null });
-  }
 
   function openLot(id: string) {
     choose(id);
@@ -3395,9 +3396,9 @@ function Home() {
         </section>
         {vendorId || view === "meeting" || view === "business" || view === "home" || view === "plant" || view === "handyman" || view === "vendors" || view === "audit" || view === "resident" ? null : (
         <LotPanel
-          lot={manager && lot?.managerRequest?.patch ? { ...lot, ...lot.managerRequest.patch, id: lot.id, managerRequest: lot.managerRequest } : residentId ? lots.find((item) => item.id === residentId) ?? null : lot}
+          lot={residentId ? lots.find((item) => item.id === residentId) ?? null : lot}
           lots={lots}
-          onSave={manager ? queueManagerEdit : saveLot}
+          onSave={saveLot}
           onOpen={openLot}
           onRentRoll={manager ? undefined : () => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setView("increase"); }}
           onAlert={manager ? undefined : () => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setView("alert"); }}
@@ -4605,8 +4606,7 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
         }}
       >
       {current.residentRequest ? <ResidentApproval lot={current} onSave={save} /> : null}
-      {!manager && current.managerRequest ? <ManagerApproval lot={current} onSave={save} /> : null}
-      {manager && current.managerRequest ? <p className="resident-note">Waiting for the landlord. The park still shows the old details until they approve.</p> : null}
+      {current.managerRequest ? <ManagerApproval lot={current} onSave={save} /> : null}
       <div className="lot-head">
         <div className="head-address">
           <label>
