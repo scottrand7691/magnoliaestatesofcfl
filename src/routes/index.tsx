@@ -299,6 +299,43 @@ function loadLots(): Lot[] {
   }
 }
 
+function printPhoneList(items: Lot[]) {
+  const win = window.open("", "_blank");
+  if (!win) return;
+  const rows = items
+    .map(
+      (item) => `<tr>
+        <td>${escapeHtml(item.lot || "—")}</td>
+        <td>${escapeHtml(item.name || "—")}</td>
+        <td>${escapeHtml(item.phone || "—")}</td>
+        <td>${escapeHtml([item.address, item.street].filter(Boolean).join(" ") || "—")}</td>
+      </tr>`,
+    )
+    .join("");
+  win.document.open();
+  win.document.write(`<!doctype html><html><head><title>Names and phones</title><style>
+    @page { size: letter; margin: 0.5in; }
+    body { margin: 0; color: #1c1916; font: 13px/1.35 Georgia, serif; }
+    h1 { margin: 0 0 12px; font-size: 16px; letter-spacing: 0.08em; text-transform: uppercase; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid #ccc; }
+    th { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+  </style></head><body>
+    <h1>Names and phone numbers</h1>
+    <table><thead><tr><th>Lot</th><th>Name</th><th>Phone</th><th>Address</th></tr></thead><tbody>
+    ${rows || "<tr><td colspan='4'>Nothing selected.</td></tr>"}
+    </tbody></table>
+  </body></html>`);
+  win.document.close();
+  const go = () => {
+    if (win.closed) return;
+    win.focus();
+    win.print();
+  };
+  win.onload = () => setTimeout(go, 200);
+  setTimeout(go, 500);
+}
+
 function printTodo(items: { lot: string; address: string; street: string; name: string; notes: string; text: string; date: string; done: boolean }[]) {
   const win = window.open("", "_blank");
   if (!win) return;
@@ -2260,6 +2297,7 @@ function Home() {
     if (view === "home" || view === "meeting" || view === "todo" || view === "business" || view === "heat" || view === "register" || view === "audit" || view === "increase" || view === "alert" || view === "hoa") setView("map");
   }, [manager, view]);
   const [registerMode, setRegisterMode] = useState<"short" | "full" | "homes">("short");
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [matchAt, setMatchAt] = useState(0);
   const [legendOn, setLegendOn] = useState(() => typeof window === "undefined" || window.matchMedia("(min-width: 901px)").matches);
   const [symbols, setSymbols] = useState(false);
@@ -3016,6 +3054,9 @@ function Home() {
                 Homes
               </button>
             </div>
+            <button className="filter" type="button" onClick={() => printPhoneList(lots.filter((lot) => (picked.size ? picked.has(lot.id) : Boolean(lot.name.trim() || lot.phone.trim()))))}>
+              {picked.size ? `Print ${picked.size}` : "Print"}
+            </button>
             <div className="map-slot">
               <button className="filter" type="button" aria-expanded={dataOpen} onClick={() => setDataOpen((open) => !open)}>
                 Data ▾
@@ -3204,6 +3245,9 @@ function Home() {
                 columns={registerMode === "homes" ? HOME_COLUMNS : registerMode === "full" ? REGISTER_COLUMNS : SHORT_COLUMNS}
                 visibleIds={visibleIds}
                 selected={selected}
+                picked={picked}
+                onPick={(id, on) => setPicked((prev) => { const next = new Set(prev); if (on) next.add(id); else next.delete(id); return next; })}
+                onPickAll={(ids, on) => setPicked((prev) => { const next = new Set(prev); for (const id of ids) { if (on) next.add(id); else next.delete(id); } return next; })}
                 onChoose={choose}
                 onSave={saveLot}
               />
@@ -3213,6 +3257,9 @@ function Home() {
                 columns={registerMode === "homes" ? HOME_COLUMNS : registerMode === "full" ? REGISTER_COLUMNS : SHORT_COLUMNS}
                 visibleIds={visibleIds}
                 selected={selected}
+                picked={picked}
+                onPick={(id, on) => setPicked((prev) => { const next = new Set(prev); if (on) next.add(id); else next.delete(id); return next; })}
+                onPickAll={(ids, on) => setPicked((prev) => { const next = new Set(prev); for (const id of ids) { if (on) next.add(id); else next.delete(id); } return next; })}
                 onChoose={choose}
                 onSave={saveLot}
               />
@@ -3803,6 +3850,9 @@ function RegisterTable({
   columns,
   visibleIds,
   selected,
+  picked,
+  onPick,
+  onPickAll,
   onChoose,
   onSave,
 }: {
@@ -3810,6 +3860,9 @@ function RegisterTable({
   columns: RegisterCol[];
   visibleIds: Set<string>;
   selected: string | null;
+  picked: Set<string>;
+  onPick: (id: string, on: boolean) => void;
+  onPickAll: (ids: string[], on: boolean) => void;
   onChoose: (id: string) => void;
   onSave: (next: Lot) => void;
 }) {
@@ -3819,10 +3872,21 @@ function RegisterTable({
   const sewer = useMemo(() => sewerShares(lots), [lots]);
   const water = useMemo(() => waterShares(lots), [lots]);
   const garbage = useMemo(() => garbageShares(lots), [lots]);
+  const ids = lots.map((item) => item.id);
+  const allOn = ids.length > 0 && ids.every((id) => picked.has(id));
   return (
-    <table className={`register pin-${pins >= 4 ? 4 : 3}`}>
+    <table className={`register has-pick pin-${pins >= 4 ? 4 : 3}`}>
       <thead>
         <tr>
+          <th className="pick-col">
+            <input
+              type="checkbox"
+              aria-label="Select all rows"
+              checked={allOn}
+              onChange={(event) => onPickAll(ids, event.target.checked)}
+              onClick={(event) => event.stopPropagation()}
+            />
+          </th>
           {columns.map((col) => (
             <th key={col.label}>{col.label}</th>
           ))}
@@ -3831,6 +3895,14 @@ function RegisterTable({
       <tbody>
         {lots.map((item) => (
           <tr key={item.id} data-hit={visibleIds.has(item.id)} aria-selected={selected === item.id} onClick={() => onChoose(item.id)}>
+            <td className="pick-col" onClick={(event) => event.stopPropagation()}>
+              <input
+                type="checkbox"
+                aria-label={`Select ${item.name || item.lot}`}
+                checked={picked.has(item.id)}
+                onChange={(event) => onPick(item.id, event.target.checked)}
+              />
+            </td>
             {columns.map((col) =>
               col.kind === "insShare" || col.kind === "lotShare" || col.kind === "sewerShare" || col.kind === "waterShare" || col.kind === "garbageShare" ? (
                 <td key={col.label}>

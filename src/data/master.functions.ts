@@ -84,12 +84,16 @@ async function writeSharedBook(book: MasterBook) {
 }
 
 async function archiveBook(book: MasterBook) {
-  const { mkdir, writeFile } = await import("node:fs/promises");
+  const { mkdir, writeFile, readdir, unlink } = await import("node:fs/promises");
   const { join } = await import("node:path");
   const saved = book.saved || new Date().toISOString();
   const id = `magnolia-${saved.replace(/[:.]/g, "-")}.json`;
-  await mkdir(join(process.cwd(), ARCHIVE), { recursive: true });
-  await writeFile(join(process.cwd(), ARCHIVE, id), `${JSON.stringify({ saved, lots: book.lots, bills: book.bills, mowings: book.mowings, board: book.board, store: book.store })}\n`);
+  const dir = join(process.cwd(), ARCHIVE);
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, id), `${JSON.stringify({ saved, lots: book.lots, bills: book.bills, mowings: book.mowings, board: book.board, store: book.store })}\n`);
+  const names = (await readdir(dir)).filter((name) => name.endsWith(".json")).sort();
+  const extras = names.slice(0, Math.max(0, names.length - 3));
+  await Promise.all(extras.map((name) => unlink(join(dir, name)).catch(() => undefined)));
   return id;
 }
 

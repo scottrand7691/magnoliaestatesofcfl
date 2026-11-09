@@ -2810,8 +2810,59 @@ html[data-theme="dark"] .login-card .business-secondary {
   box-shadow: 6px 0 8px -6px rgba(28, 25, 22, 0.35);
 }
 
-.register.pin-3 th:nth-child(-n + 3),
-.register.pin-4 th:nth-child(-n + 4) {
+.register th.pick-col,
+.register td.pick-col {
+  width: 36px;
+  min-width: 36px;
+  padding-left: 8px;
+  padding-right: 4px;
+}
+.register.has-pick.pin-3 th:nth-child(1),
+.register.has-pick.pin-3 td:nth-child(1),
+.register.has-pick.pin-4 th:nth-child(1),
+.register.has-pick.pin-4 td:nth-child(1) {
+  left: 0;
+  min-width: 36px;
+  width: 36px;
+}
+.register.has-pick.pin-3 th:nth-child(2),
+.register.has-pick.pin-3 td:nth-child(2),
+.register.has-pick.pin-4 th:nth-child(2),
+.register.has-pick.pin-4 td:nth-child(2) {
+  left: 36px;
+  min-width: 72px;
+}
+.register.has-pick.pin-3 th:nth-child(3),
+.register.has-pick.pin-3 td:nth-child(3),
+.register.has-pick.pin-4 th:nth-child(3),
+.register.has-pick.pin-4 td:nth-child(3) {
+  left: 108px;
+  min-width: 92px;
+}
+.register.has-pick.pin-3 th:nth-child(4),
+.register.has-pick.pin-3 td:nth-child(4) {
+  position: sticky;
+  left: 200px;
+  z-index: 2;
+  min-width: 160px;
+  box-shadow: 6px 0 8px -6px rgba(28, 25, 22, 0.35);
+}
+.register.has-pick.pin-4 th:nth-child(4),
+.register.has-pick.pin-4 td:nth-child(4) {
+  left: 200px;
+  min-width: 120px;
+  box-shadow: none;
+}
+.register.has-pick.pin-4 th:nth-child(5),
+.register.has-pick.pin-4 td:nth-child(5) {
+  position: sticky;
+  left: 320px;
+  z-index: 2;
+  min-width: 160px;
+  box-shadow: 6px 0 8px -6px rgba(28, 25, 22, 0.35);
+}
+.register.has-pick.pin-3 th:nth-child(-n + 4),
+.register.has-pick.pin-4 th:nth-child(-n + 5) {
   z-index: 5;
 }
 
