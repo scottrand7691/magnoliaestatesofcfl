@@ -12,6 +12,13 @@ export type MasterBook = {
   store?: Record<string, string>;
 };
 
+function quietStore(store: Record<string, string> | undefined) {
+  if (!store) return null;
+  const copy = { ...store };
+  delete copy["magnolia-lot-edits"];
+  delete copy["magnolia-lot-edits-at"];
+  return copy;
+}
 const FILE = "data/magnolia-master.json";
 const ARCHIVE = "data/archive";
 
@@ -35,15 +42,16 @@ async function writeFileBook(book: MasterBook) {
   await writeFile(file, `${JSON.stringify(book)}\n`);
 }
 
-async function readDbBook(): Promise<MasterBook | null> {
+async function readDbBook(): Promise<{ book: MasterBook | null; ok: boolean }> {
   try {
     const sql = await getSql();
-    const rows = await sql<{ book: MasterBook }>`select book from magnolia_register where id = 1`;
-    const book = rows[0]?.book;
-    if (!book || !Array.isArray(book.lots)) return null;
-    return book;
+    const rows = await sql<{ book: MasterBook | string }>`select book from magnolia_register where id = 1`;
+    const raw = rows[0]?.book;
+    const book = typeof raw === "string" ? (JSON.parse(raw) as MasterBook) : raw;
+    if (!book || !Array.isArray(book.lots)) return { book: null, ok: true };
+    return { book, ok: true };
   } catch {
-    return null;
+    return { book: null, ok: false };
   }
 }
 
@@ -54,8 +62,8 @@ async function writeDbBook(book: MasterBook) {
 
 async function readSharedBook(): Promise<MasterBook | null> {
   const [db, file] = await Promise.all([readDbBook(), readFileBook()]);
-  if (db && file) return String(db.saved) >= String(file.saved) ? db : file;
-  if (!db && file) {
+  if (db.ok && db.book && file) return String(db.book.saved) >= String(file.saved) ? db.book : file;
+  if (db.ok && !db.book && file) {
     try {
       await writeDbBook(file);
     } catch {
@@ -63,7 +71,7 @@ async function readSharedBook(): Promise<MasterBook | null> {
     }
     return file;
   }
-  return db ?? file;
+  return db.book ?? file;
 }
 
 async function writeSharedBook(book: MasterBook) {
@@ -193,7 +201,7 @@ export const writeMaster = createServerFn({ method: "POST" })
         if (!seen.has(id)) merged.push(lot);
       }
       const store = data.store ?? current.store;
-      if (JSON.stringify(current.lots) === JSON.stringify(merged) && JSON.stringify(current.bills ?? null) === JSON.stringify(data.bills ?? current.bills ?? null) && JSON.stringify(current.mowings ?? null) === JSON.stringify(data.mowings ?? current.mowings ?? null) && JSON.stringify(current.board ?? null) === JSON.stringify(data.board ?? current.board ?? null) && JSON.stringify(current.store ?? null) === JSON.stringify(store ?? null)) {
+      if (JSON.stringify(current.lots) === JSON.stringify(merged) && JSON.stringify(current.bills ?? null) === JSON.stringify(data.bills ?? current.bills ?? null) && JSON.stringify(current.mowings ?? null) === JSON.stringify(data.mowings ?? current.mowings ?? null) && JSON.stringify(current.board ?? null) === JSON.stringify(data.board ?? current.board ?? null) && JSON.stringify(quietStore(current.store)) === JSON.stringify(quietStore(store))) {
         return { ok: true as const, count: merged.length };
       }
       await archiveBook(current);

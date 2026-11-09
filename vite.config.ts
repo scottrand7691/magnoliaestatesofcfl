@@ -151,7 +151,7 @@ export default defineConfig(({ command, isPreview }) => ({
     port: 8080,
     strictPort: true,
     watch: {
-      ignored: ["**/data/magnolia-master.json"],
+      ignored: ["**/data/**", "**/public/magnolia-register.json"],
     },
   },
   preview: {

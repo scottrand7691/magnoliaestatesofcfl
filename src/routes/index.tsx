@@ -2413,16 +2413,19 @@ function Home() {
       try {
         master = await readRegister();
         let dirty = false;
+        let localAt = "";
         try {
           dirty = localStorage.getItem(DIRTY_KEY) === "1";
+          localAt = localStorage.getItem(STORAGE_AT) ?? "";
         } catch {
           dirty = false;
         }
-        if (master?.lots?.length && !dirty) {
+        const unsynced = dirty && localAt > (master?.saved ?? "");
+        if (master?.lots?.length && !unsynced) {
           if (master.store) restoreStore(master.store);
           next = (master.lots as Lot[]).map((lot) => withEmptyMow(lot));
           rememberLots(next, master.saved);
-        } else if (master?.lots?.length && dirty) {
+        } else if (master?.lots?.length && unsynced) {
           const byId = new Map((master.lots as Lot[]).map((lot) => [lot.id, lot]));
           const blank = (value: unknown) => value == null || value === "" || (Array.isArray(value) && value.length === 0);
           next = local.map((lot) => {
@@ -2481,16 +2484,45 @@ function Home() {
 
   useEffect(() => {
     if (!hydrated || !masterReady.current) return;
-    const flush = () => {
-      void pushMaster(lotsRef.current);
+    const pull = async () => {
+      let dirty = false;
+      let localAt = "";
+      try {
+        dirty = localStorage.getItem(DIRTY_KEY) === "1";
+        localAt = localStorage.getItem(STORAGE_AT) ?? "";
+      } catch {
+        dirty = false;
+      }
+      if (dirty && localAt) {
+        await pushMaster(lotsRef.current);
+        return;
+      }
+      try {
+        const master = await readRegister();
+        if (!master?.lots?.length || !master.saved || (localAt && master.saved <= localAt)) return;
+        if (master.store) restoreStore(master.store);
+        const next = (master.lots as Lot[]).map((lot) => withEmptyMow(lot));
+        rememberLots(next, master.saved);
+        skipSync.current = true;
+        setLots(next);
+      } catch {
+        /* keep the copy already on screen */
+      }
     };
-    const beat = window.setInterval(flush, 20000);
-    window.addEventListener("pagehide", flush);
-    window.addEventListener("online", flush);
+    const beat = window.setInterval(() => {
+      void pull();
+    }, 15000);
+    const onFocus = () => {
+      void pull();
+    };
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("online", onFocus);
+    window.addEventListener("pagehide", onFocus);
     return () => {
       window.clearInterval(beat);
-      window.removeEventListener("pagehide", flush);
-      window.removeEventListener("online", flush);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("online", onFocus);
+      window.removeEventListener("pagehide", onFocus);
     };
   }, [hydrated]);
 
