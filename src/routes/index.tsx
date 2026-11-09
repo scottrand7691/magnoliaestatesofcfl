@@ -162,6 +162,8 @@ function rememberLots(lots: Lot[], savedAt?: string) {
 }
 
 let masterTimer = 0;
+let holdSyncUntil = 0;
+const sessionChanged = new Set<string>();
 type SyncState = "local" | "synced" | "saving" | "offline";
 const syncListeners = new Set<(state: SyncState) => void>();
 
@@ -178,7 +180,7 @@ function listFromStore(store: Record<string, string>, key: string) {
   }
 }
 
-function masterPayload(lots: Lot[]) {
+function masterPayload(lots: Lot[], changedIds?: string[]) {
   const store = collectStore();
   const saved = new Date().toISOString();
   store["magnolia-lot-edits"] = JSON.stringify(lots);
@@ -190,6 +192,7 @@ function masterPayload(lots: Lot[]) {
     mowings: listFromStore(store, "magnolia-mow-rounds"),
     board: listFromStore(store, "magnolia-meeting-board"),
     store,
+    changedIds,
   };
 }
 
@@ -251,18 +254,25 @@ async function readRegister(): Promise<RegisterBook | null> {
   return books[0] ?? null;
 }
 
-async function pushMaster(lots: Lot[]) {
-  rememberLots(lots);
+async function pushMaster(lots: Lot[], changedIds?: string[]) {
+  if (Date.now() < holdSyncUntil) return false;
+  const ids = changedIds ?? [...sessionChanged];
+  if (!ids.length) {
+    reportSync("synced");
+    return true;
+  }
   reportSync("saving");
   if (!(await hostUp())) {
     reportSync("offline");
     return false;
   }
   try {
-    await writeMaster({ data: masterPayload(lots) });
+    const payload = masterPayload(lots, ids);
+    await writeMaster({ data: payload });
+    for (const id of ids) sessionChanged.delete(id);
     reportSync("synced");
     try {
-      localStorage.setItem(STORAGE_AT, new Date().toISOString());
+      localStorage.setItem(STORAGE_AT, payload.saved);
       localStorage.removeItem(DIRTY_KEY);
     } catch {
       /* the shared copy is already saved */
@@ -300,6 +310,7 @@ function loadLots(): Lot[] {
 }
 
 function printPhoneList(items: Lot[]) {
+  holdSyncUntil = Date.now() + 20000;
   const win = window.open("", "_blank");
   if (!win) return;
   const rows = items
@@ -327,13 +338,20 @@ function printPhoneList(items: Lot[]) {
     </tbody></table>
   </body></html>`);
   win.document.close();
+  let started = false;
   const go = () => {
-    if (win.closed) return;
+    if (started || win.closed) return;
+    started = true;
+    holdSyncUntil = Date.now() + 20000;
     win.focus();
+    const done = () => {
+      holdSyncUntil = Date.now() + 1000;
+    };
+    win.addEventListener("afterprint", done, { once: true });
     win.print();
   };
-  win.onload = () => setTimeout(go, 200);
-  setTimeout(go, 500);
+  if (win.document.readyState === "complete") setTimeout(go, 200);
+  else win.onload = () => setTimeout(go, 200);
 }
 
 function printTodo(items: { lot: string; address: string; street: string; name: string; notes: string; text: string; date: string; done: boolean }[]) {
@@ -2412,35 +2430,11 @@ function Home() {
       let master: RegisterBook | null = null;
       try {
         master = await readRegister();
-        let dirty = false;
-        let localAt = "";
-        try {
-          dirty = localStorage.getItem(DIRTY_KEY) === "1";
-          localAt = localStorage.getItem(STORAGE_AT) ?? "";
-        } catch {
-          dirty = false;
-        }
-        const unsynced = dirty && localAt > (master?.saved ?? "");
-        if (master?.lots?.length && !unsynced) {
+        if (master?.lots?.length) {
           if (master.store) restoreStore(master.store);
           next = (master.lots as Lot[]).map((lot) => withEmptyMow(lot));
           rememberLots(next, master.saved);
-        } else if (master?.lots?.length && unsynced) {
-          const byId = new Map((master.lots as Lot[]).map((lot) => [lot.id, lot]));
-          const blank = (value: unknown) => value == null || value === "" || (Array.isArray(value) && value.length === 0);
-          next = local.map((lot) => {
-            const prev = (byId.get(lot.id) ?? {}) as Lot;
-            const merged = { ...prev, ...lot, id: lot.id } as Lot;
-            for (const key of Object.keys(prev) as (keyof Lot)[]) {
-              if (blank(merged[key]) && !blank(prev[key])) merged[key] = prev[key];
-            }
-            if (!lot.name.trim() && prev.name?.trim()) {
-              merged.name = prev.name;
-              if (lot.status === "Empty" && prev.status && prev.status !== "Empty") merged.status = prev.status;
-            }
-            return withEmptyMow(merged);
-          });
-        } else await pushMaster(local);
+        } else await pushMaster(local, local.map((lot) => lot.id));
       } catch {
         /* open the browser copy if the master file cannot be read */
       }
@@ -2485,17 +2479,16 @@ function Home() {
   useEffect(() => {
     if (!hydrated || !masterReady.current) return;
     const pull = async () => {
-      let dirty = false;
-      let localAt = "";
-      try {
-        dirty = localStorage.getItem(DIRTY_KEY) === "1";
-        localAt = localStorage.getItem(STORAGE_AT) ?? "";
-      } catch {
-        dirty = false;
-      }
-      if (dirty && localAt) {
+      if (Date.now() < holdSyncUntil) return;
+      if (sessionChanged.size) {
         await pushMaster(lotsRef.current);
         return;
+      }
+      let localAt = "";
+      try {
+        localAt = localStorage.getItem(STORAGE_AT) ?? "";
+      } catch {
+        localAt = "";
       }
       try {
         const master = await readRegister();
@@ -2552,7 +2545,7 @@ function Home() {
 
   function syncNow() {
     setDataOpen(false);
-    void pushMaster(lotsRef.current).then((ok) => {
+    void pushMaster(lotsRef.current, lotsRef.current.map((lot) => lot.id)).then((ok) => {
       setQbNote(ok ? "Synced. This copy is on the office computer." : "Saved on this device. The office computer is not reachable. Download everything to take this copy with you.");
     });
   }
@@ -2567,6 +2560,12 @@ function Home() {
     const detail = lotChangeText(prevLot, edited);
     if (detail) logAudit("Register", detail, edited.lot);
     dirtyRef.current = true;
+    sessionChanged.add(edited.id);
+    if (lotRentChanged) {
+      for (const item of lotsRef.current) {
+        if (item.status === "Occupied" && !isOutsideLot(item)) sessionChanged.add(item.id);
+      }
+    }
     setLots((prev) => {
       const nextLots = prev.map((item) => {
         if (lotRentChanged && item.status === "Occupied" && !isOutsideLot(item)) return withEmptyMow({ ...item, ...(item.id === edited.id ? edited : {}), lotRent: edited.lotRent ?? "" });

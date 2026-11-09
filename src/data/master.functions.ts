@@ -10,6 +10,7 @@ export type MasterBook = {
   mowings?: SerializableValue[];
   board?: SerializableValue[];
   store?: Record<string, string>;
+  changedIds?: string[];
 };
 
 function quietStore(store: Record<string, string> | undefined) {
@@ -180,25 +181,44 @@ export const writeMaster = createServerFn({ method: "POST" })
       mowings: Array.isArray(data.mowings) ? data.mowings : undefined,
       board: Array.isArray(data.board) ? data.board : undefined,
       store,
+      changedIds: Array.isArray((data as MasterBook).changedIds) ? (data as MasterBook).changedIds.filter((id) => typeof id === "string") : undefined,
     };
   })
   .handler(async ({ data }) => {
     const current = await readSharedBook();
     if (current && Array.isArray(current.lots)) {
+      const incoming = new Map(data.lots.map((lot) => [String((lot as { id?: string }).id), lot]));
       const previous = new Map(current.lots.map((lot) => [String((lot as { id?: string }).id), lot]));
-      const merged = data.lots.map((lot) => {
-        const older = previous.get(String((lot as { id?: string }).id));
-        if (!older || typeof older !== "object") return lot;
-        const next = { ...(older as object), ...(lot as object) } as { noMow?: string };
-        const thin = Object.keys(lot as object).length < 40;
-        const oldMow = (older as { noMow?: string }).noMow;
-        if (thin && !next.noMow && (oldMow === "Yes" || oldMow === "No")) next.noMow = oldMow;
-        return next;
-      });
-      const seen = new Set(merged.map((lot) => String((lot as { id?: string }).id)));
-      for (const lot of current.lots) {
-        const id = String((lot as { id?: string }).id);
-        if (!seen.has(id)) merged.push(lot);
+      const only = data.changedIds;
+      const merged = only
+        ? current.lots.map((lot) => {
+            const id = String((lot as { id?: string }).id);
+            if (!only.includes(id)) return lot;
+            const next = incoming.get(id);
+            return next && typeof next === "object" ? { ...(lot as object), ...(next as object), id } : lot;
+          })
+        : data.lots.map((lot) => {
+            const older = previous.get(String((lot as { id?: string }).id));
+            if (!older || typeof older !== "object") return lot;
+            const next = { ...(older as object), ...(lot as object) } as { noMow?: string };
+            const thin = Object.keys(lot as object).length < 40;
+            const oldMow = (older as { noMow?: string }).noMow;
+            if (thin && !next.noMow && (oldMow === "Yes" || oldMow === "No")) next.noMow = oldMow;
+            return next;
+          });
+      if (only) {
+        const seen = new Set(merged.map((lot) => String((lot as { id?: string }).id)));
+        for (const id of only) {
+          if (seen.has(id)) continue;
+          const next = incoming.get(id);
+          if (next) merged.push(next);
+        }
+      } else {
+        const seen = new Set(merged.map((lot) => String((lot as { id?: string }).id)));
+        for (const lot of current.lots) {
+          const id = String((lot as { id?: string }).id);
+          if (!seen.has(id)) merged.push(lot);
+        }
       }
       const store = data.store ?? current.store;
       if (JSON.stringify(current.lots) === JSON.stringify(merged) && JSON.stringify(current.bills ?? null) === JSON.stringify(data.bills ?? current.bills ?? null) && JSON.stringify(current.mowings ?? null) === JSON.stringify(data.mowings ?? current.mowings ?? null) && JSON.stringify(current.board ?? null) === JSON.stringify(data.board ?? current.board ?? null) && JSON.stringify(quietStore(current.store)) === JSON.stringify(quietStore(store))) {
