@@ -2563,41 +2563,55 @@ function Home() {
     );
   }, [hydrated, lots]);
 
+  async function hardRefresh() {
+    try {
+      if ("serviceWorker" in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((reg) => reg.unregister()));
+      }
+      if ("caches" in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((key) => caches.delete(key)));
+      }
+    } catch {
+      /* reload anyway */
+    }
+    window.location.reload();
+  }
+
+  function saveNow() {
+    setDataOpen(false);
+    reportSync("saving");
+    void pushMaster(lotsRef.current, lotsRef.current.map((lot) => lot.id), true).then((ok) => {
+      setQbNote(ok ? "Saved. Your changes are on the shared register." : "Saved on this device. The shared register is not reachable.");
+    });
+  }
+
   function syncNow() {
     setDataOpen(false);
-    if (manager) {
-      reportSync("saving");
-      void (async () => {
-        let server: RegisterBook | null = null;
-        try { server = (await readMaster()) as RegisterBook | null; } catch { server = null; }
-        const published = await publishedBook();
-        const master = newerRegister(server, published);
-        if (!master?.lots?.length) {
-          reportSync("offline");
-          setQbNote("Could not pull the newest register.");
-          return;
-        }
-        if (master.store) restoreStore(master.store);
-        const next = (master.lots as Lot[]).map((lot) => withEmptyMow(lot));
-        try { localStorage.removeItem(DIRTY_KEY); } catch { /* the pulled copy replaces this device */ }
-        sessionChanged.clear();
-        rememberLots(next, master.saved);
-        skipSync.current = true;
-        setLots(next);
-        reportSync("synced");
-        if (published && master === published && server?.saved !== published.saved) {
-          try { await writeMaster({ data: { ...master, replace: true } }); } catch { /* the pulled copy is already on this device */ }
-        }
-        const forty = next.find((lot) => String(lot.lot) === "40");
-        setQbNote(`Pulled the landlord register · ${next.length} lots · lot 40 ${forty?.name || "empty"}.`);
-      })().catch(() => {
+    reportSync("saving");
+    void (async () => {
+      let server: RegisterBook | null = null;
+      try { server = (await readMaster()) as RegisterBook | null; } catch { server = null; }
+      const published = await publishedBook();
+      const master = newerRegister(server, published);
+      if (!master?.lots?.length) {
         reportSync("offline");
         setQbNote("Could not pull the newest register.");
-      });
-      return;
-    }
-    void pushMaster(lotsRef.current, lotsRef.current.map((lot) => lot.id), true).then((ok) => {
-      setQbNote(ok ? "Saved the full register." : "Saved on this device. The office computer is not reachable. Download everything to take this copy with you.");
+        return;
+      }
+      if (master.store) restoreStore(master.store);
+      const next = (master.lots as Lot[]).map((lot) => withEmptyMow(lot));
+      try { localStorage.removeItem(DIRTY_KEY); } catch { /* the pulled copy replaces this device */ }
+      sessionChanged.clear();
+      rememberLots(next, master.saved);
+      skipSync.current = true;
+      setLots(next);
+      reportSync("synced");
+      await hardRefresh();
+    })().catch(() => {
+      reportSync("offline");
+      setQbNote("Could not pull the newest register.");
     });
   }
 
@@ -3054,7 +3068,10 @@ function Home() {
             </>
           )}
           {manager || showMoney ? (
-            <button className="tab" type="button" onClick={syncNow}>{manager ? "Sync" : "Save"}</button>
+            <>
+              <button className="tab" type="button" onClick={saveNow}>Save</button>
+              <button className="tab" type="button" onClick={syncNow}>Sync</button>
+            </>
           ) : null}
           <button className="theme-toggle" type="button" aria-pressed={dark} onClick={() => setDark((on) => !on)}>
             {dark ? "Light" : "Dark"}
@@ -3150,7 +3167,8 @@ function Home() {
               {dataOpen ? (
                 <div className="map-drop data-drop">
                   <p className="sync-status">{syncState === "synced" ? "Synced to the office computer." : syncState === "saving" ? "Saving…" : syncState === "offline" ? "Saved on this device. Office computer is not reachable." : "Saved on this device."}</p>
-                  <button type="button" onClick={syncNow}>{manager ? "Sync (pull newest)" : "Sync (save)"}</button>
+                  <button type="button" onClick={saveNow}>Save</button>
+                  <button type="button" onClick={syncNow}>Sync</button>
                   {manager ? null : <>
                   <button type="button" onClick={() => { downloadRegister(lots); setDataOpen(false); }}>Download register</button>
                   <button type="button" onClick={() => { uploadRef.current?.click(); setDataOpen(false); }}>Upload register</button>
