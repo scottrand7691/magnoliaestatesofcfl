@@ -2562,8 +2562,32 @@ function Home() {
 
   function syncNow() {
     setDataOpen(false);
+    if (manager) {
+      reportSync("saving");
+      void readRegister()
+        .then((master) => {
+          if (!master?.lots?.length) {
+            reportSync("offline");
+            setQbNote("Could not pull the newest register.");
+            return;
+          }
+          if (master.store) restoreStore(master.store);
+          const next = (master.lots as Lot[]).map((lot) => withEmptyMow(lot));
+          try { localStorage.removeItem(DIRTY_KEY); } catch { /* the pulled copy replaces this device */ }
+          rememberLots(next, master.saved);
+          skipSync.current = true;
+          setLots(next);
+          reportSync("synced");
+          setQbNote("Pulled the newest register.");
+        })
+        .catch(() => {
+          reportSync("offline");
+          setQbNote("Could not pull the newest register.");
+        });
+      return;
+    }
     void pushMaster(lotsRef.current, lotsRef.current.map((lot) => lot.id)).then((ok) => {
-      setQbNote(ok ? "Synced. This copy is on the office computer." : "Saved on this device. The office computer is not reachable. Download everything to take this copy with you.");
+      setQbNote(ok ? "Saved. This copy is on the office computer." : "Saved on this device. The office computer is not reachable. Download everything to take this copy with you.");
     });
   }
 
@@ -3019,6 +3043,9 @@ function Home() {
               <button className="tab" type="button" role="tab" aria-pressed={view === "vendors"} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setView("vendors"); }}>Vendors</button>
             </>
           )}
+          {manager || showMoney ? (
+            <button className="tab" type="button" onClick={syncNow}>{manager ? "Sync" : "Save"}</button>
+          ) : null}
           <button className="theme-toggle" type="button" aria-pressed={dark} onClick={() => setDark((on) => !on)}>
             {dark ? "Light" : "Dark"}
           </button>
@@ -3090,7 +3117,7 @@ function Home() {
             ) : null}
           </div>
         ) : null}
-        {view === "register" && !manager ? (
+        {view === "register" ? (
           <div className="data-actions">
             <div className="seg">
               <button className="filter" type="button" aria-pressed={registerMode === "short"} onClick={() => setRegisterMode("short")}>
@@ -3113,7 +3140,8 @@ function Home() {
               {dataOpen ? (
                 <div className="map-drop data-drop">
                   <p className="sync-status">{syncState === "synced" ? "Synced to the office computer." : syncState === "saving" ? "Saving…" : syncState === "offline" ? "Saved on this device. Office computer is not reachable." : "Saved on this device."}</p>
-                  <button type="button" onClick={syncNow}>Sync</button>
+                  <button type="button" onClick={syncNow}>{manager ? "Sync (pull newest)" : "Sync (save)"}</button>
+                  {manager ? null : <>
                   <button type="button" onClick={() => { downloadRegister(lots); setDataOpen(false); }}>Download register</button>
                   <button type="button" onClick={() => { uploadRef.current?.click(); setDataOpen(false); }}>Upload register</button>
                   <button type="button" onClick={() => { void downloadEverything(lots); setDataOpen(false); }}>Download everything</button>
@@ -3134,6 +3162,7 @@ function Home() {
                   >
                     Restore version
                   </button>
+                  </>}
                   {versions ? (
                     versions.length ? (
                       versions.map((version) => (
