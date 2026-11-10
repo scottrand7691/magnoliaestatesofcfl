@@ -234,6 +234,22 @@ function bookRichness(lots: Lot[]) {
   return lots.reduce((count, lot) => count + keys.filter((key) => String(lot[key] ?? "").trim()).length, 0);
 }
 
+async function sharedBook(): Promise<RegisterBook | null> {
+  try {
+    const res = await fetch(`https://api.github.com/repos/scottrand7691/mag-estates-master-app/contents/magnolia-register.json?v=${Date.now()}`, {
+      cache: "no-store",
+      headers: { Accept: "application/vnd.github+json" },
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { content?: string };
+    if (!data.content) return null;
+    const book = JSON.parse(atob(data.content.replace(/\s/g, ""))) as RegisterBook;
+    return book?.lots?.length ? book : null;
+  } catch {
+    return null;
+  }
+}
+
 async function publishedBook(): Promise<RegisterBook | null> {
   try {
     const res = await fetch(`/magnolia-register.json?v=${Date.now()}`, { cache: "no-store" });
@@ -2591,10 +2607,11 @@ function Home() {
     setDataOpen(false);
     reportSync("saving");
     void (async () => {
+      const shared = await sharedBook();
       let server: RegisterBook | null = null;
       try { server = (await readMaster()) as RegisterBook | null; } catch { server = null; }
       const published = await publishedBook();
-      const master = newerRegister(server, published);
+      const master = newerRegister(shared, newerRegister(server, published));
       if (!master?.lots?.length) {
         reportSync("offline");
         setQbNote("Could not pull the newest register.");

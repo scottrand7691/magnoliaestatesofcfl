@@ -82,6 +82,24 @@ async function readSharedBook(): Promise<MasterBook | null> {
   return book;
 }
 
+
+const SHARED_REPO = "scottrand7691/mag-estates-master-app";
+const SHARED_PATH = "magnolia-register.json";
+
+async function publishToGithub(book: MasterBook) {
+  const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
+  if (!token) return;
+  const headers = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "Content-Type": "application/json", "User-Agent": "magnolia-estates" };
+  const current = await fetch(`https://api.github.com/repos/${SHARED_REPO}/contents/${SHARED_PATH}`, { headers });
+  const sha = current.ok ? ((await current.json()) as { sha?: string }).sha : undefined;
+  const body = JSON.stringify({ saved: book.saved, lots: book.lots, bills: book.bills, mowings: book.mowings, board: book.board, store: book.store });
+  await fetch(`https://api.github.com/repos/${SHARED_REPO}/contents/${SHARED_PATH}`, {
+    method: "PUT",
+    headers,
+    body: JSON.stringify({ message: "Update shared Magnolia register", content: Buffer.from(body).toString("base64"), sha }),
+  });
+}
+
 async function writeSharedBook(book: MasterBook) {
   let dbError: unknown = null;
   try {
@@ -194,7 +212,9 @@ export const writeMaster = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     if (data.replace) {
       await archiveBook(data);
-      await writeSharedBook({ saved: data.saved, lots: data.lots, bills: data.bills, mowings: data.mowings, board: data.board, store: data.store });
+      const book = { saved: data.saved, lots: data.lots, bills: data.bills, mowings: data.mowings, board: data.board, store: data.store };
+      await writeSharedBook(book);
+      try { await publishToGithub(book); } catch { /* the office copy is saved even if the shared file is busy */ }
       return { ok: true as const, count: data.lots.length };
     }
     const current = await readSharedBook();
