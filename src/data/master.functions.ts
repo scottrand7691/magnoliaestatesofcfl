@@ -11,6 +11,7 @@ export type MasterBook = {
   board?: SerializableValue[];
   store?: Record<string, string>;
   changedIds?: string[];
+  replace?: boolean;
 };
 
 function quietStore(store: Record<string, string> | undefined) {
@@ -61,19 +62,24 @@ async function writeDbBook(book: MasterBook) {
   await sql`insert into magnolia_register (id, saved, book) values (1, ${book.saved}, ${JSON.stringify(book)}::jsonb) on conflict (id) do update set saved = excluded.saved, book = excluded.book`;
 }
 
+function newerBook(left: MasterBook | null, right: MasterBook | null) {
+  if (!left?.lots?.length) return right;
+  if (!right?.lots?.length) return left;
+  return (right.saved || "") > (left.saved || "") ? right : left;
+}
+
 async function readSharedBook(): Promise<MasterBook | null> {
   const db = await readDbBook();
-  if (db.ok && db.book) return db.book;
   const file = await readFileBook();
-  if (!file) return db.book;
-  if (db.ok) {
-    try {
-      await writeDbBook(file);
-    } catch {
-      /* the file copy still loads */
-    }
+  const book = newerBook(db.book, file);
+  if (!book) return null;
+  if (db.ok && book !== db.book) {
+    try { await writeDbBook(book); } catch { /* the newer copy still loads */ }
   }
-  return file;
+  if (book !== file) {
+    try { await writeFileBook(book); } catch { /* the newer copy still loads */ }
+  }
+  return book;
 }
 
 async function writeSharedBook(book: MasterBook) {
@@ -182,9 +188,15 @@ export const writeMaster = createServerFn({ method: "POST" })
       board: Array.isArray(data.board) ? data.board : undefined,
       store,
       changedIds: Array.isArray((data as MasterBook).changedIds) ? (data as MasterBook).changedIds.filter((id) => typeof id === "string") : undefined,
+      replace: (data as MasterBook).replace === true,
     };
   })
   .handler(async ({ data }) => {
+    if (data.replace) {
+      await archiveBook(data);
+      await writeSharedBook({ saved: data.saved, lots: data.lots, bills: data.bills, mowings: data.mowings, board: data.board, store: data.store });
+      return { ok: true as const, count: data.lots.length };
+    }
     const current = await readSharedBook();
     if (current && Array.isArray(current.lots)) {
       const incoming = new Map(data.lots.map((lot) => [String((lot as { id?: string }).id), lot]));

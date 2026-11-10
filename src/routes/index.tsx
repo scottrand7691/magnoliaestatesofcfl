@@ -246,20 +246,23 @@ async function publishedBook(): Promise<RegisterBook | null> {
   }
 }
 
-async function readRegister(): Promise<RegisterBook | null> {
-  try {
-    const master = (await readMaster()) as RegisterBook | null;
-    if (master?.lots?.length) return master;
-  } catch {
-    /* the shared register is unreachable, use the published copy */
-  }
-  return publishedBook();
+function newerRegister(left: RegisterBook | null, right: RegisterBook | null) {
+  if (!left?.lots?.length) return right;
+  if (!right?.lots?.length) return left;
+  return (right.saved || "") > (left.saved || "") ? right : left;
 }
 
-async function pushMaster(lots: Lot[], changedIds?: string[]) {
+async function readRegister(): Promise<RegisterBook | null> {
+  let server: RegisterBook | null = null;
+  try { server = (await readMaster()) as RegisterBook | null; } catch { server = null; }
+  const published = await publishedBook();
+  return newerRegister(server, published);
+}
+
+async function pushMaster(lots: Lot[], changedIds?: string[], replace = false) {
   if (Date.now() < holdSyncUntil) return false;
   const ids = changedIds ?? [...sessionChanged];
-  if (!ids.length) {
+  if (!replace && !ids.length) {
     reportSync("synced");
     return true;
   }
@@ -269,7 +272,7 @@ async function pushMaster(lots: Lot[], changedIds?: string[]) {
     return false;
   }
   try {
-    const payload = masterPayload(lots, ids);
+    const payload = { ...masterPayload(lots, ids), replace };
     await writeMaster({ data: payload });
     for (const id of ids) sessionChanged.delete(id);
     reportSync("synced");
@@ -2564,30 +2567,37 @@ function Home() {
     setDataOpen(false);
     if (manager) {
       reportSync("saving");
-      void readRegister()
-        .then((master) => {
-          if (!master?.lots?.length) {
-            reportSync("offline");
-            setQbNote("Could not pull the newest register.");
-            return;
-          }
-          if (master.store) restoreStore(master.store);
-          const next = (master.lots as Lot[]).map((lot) => withEmptyMow(lot));
-          try { localStorage.removeItem(DIRTY_KEY); } catch { /* the pulled copy replaces this device */ }
-          rememberLots(next, master.saved);
-          skipSync.current = true;
-          setLots(next);
-          reportSync("synced");
-          setQbNote("Pulled the newest register.");
-        })
-        .catch(() => {
+      void (async () => {
+        let server: RegisterBook | null = null;
+        try { server = (await readMaster()) as RegisterBook | null; } catch { server = null; }
+        const published = await publishedBook();
+        const master = newerRegister(server, published);
+        if (!master?.lots?.length) {
           reportSync("offline");
           setQbNote("Could not pull the newest register.");
-        });
+          return;
+        }
+        if (master.store) restoreStore(master.store);
+        const next = (master.lots as Lot[]).map((lot) => withEmptyMow(lot));
+        try { localStorage.removeItem(DIRTY_KEY); } catch { /* the pulled copy replaces this device */ }
+        sessionChanged.clear();
+        rememberLots(next, master.saved);
+        skipSync.current = true;
+        setLots(next);
+        reportSync("synced");
+        if (published && master === published && server?.saved !== published.saved) {
+          try { await writeMaster({ data: { ...master, replace: true } }); } catch { /* the pulled copy is already on this device */ }
+        }
+        const forty = next.find((lot) => String(lot.lot) === "40");
+        setQbNote(`Pulled the landlord register · ${next.length} lots · lot 40 ${forty?.name || "empty"}.`);
+      })().catch(() => {
+        reportSync("offline");
+        setQbNote("Could not pull the newest register.");
+      });
       return;
     }
-    void pushMaster(lotsRef.current, lotsRef.current.map((lot) => lot.id)).then((ok) => {
-      setQbNote(ok ? "Saved. This copy is on the office computer." : "Saved on this device. The office computer is not reachable. Download everything to take this copy with you.");
+    void pushMaster(lotsRef.current, lotsRef.current.map((lot) => lot.id), true).then((ok) => {
+      setQbNote(ok ? "Saved the full register." : "Saved on this device. The office computer is not reachable. Download everything to take this copy with you.");
     });
   }
 
