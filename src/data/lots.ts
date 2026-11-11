@@ -511,7 +511,7 @@ export type Lot = {
   history?: Stay[];
   maintLog?: MaintJob[];
   residentRequest?: ResidentRequest | null;
-  managerRequest?: { at: string; patch: Partial<Lot> } | null;
+  managerRequest?: { at: string; by?: string; patch: Partial<Lot> } | null;
   residentPass?: string;
   social4?: string;
 };

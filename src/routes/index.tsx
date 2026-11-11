@@ -2566,19 +2566,6 @@ function Home() {
     };
   }, []);
 
-  useEffect(() => {
-    if (!hydrated || !masterReady.current) return;
-    const pending = lotsRef.current.some((lot) => lot.managerRequest?.patch && Object.keys(lot.managerRequest.patch).length);
-    if (!pending) return;
-    setLots((prev) =>
-      prev.map((lot) => {
-        const patch = lot.managerRequest?.patch;
-        if (!patch || !Object.keys(patch).length) return lot;
-        return withEmptyMow({ ...lot, ...patch, id: lot.id, managerRequest: null });
-      }),
-    );
-  }, [hydrated, lots]);
-
   async function hardRefresh() {
     try {
       if ("serviceWorker" in navigator) {
@@ -2594,6 +2581,38 @@ function Home() {
     }
     window.location.reload();
   }
+
+
+  useEffect(() => {
+    if (!hydrated || !showMoney) return;
+    let cancel = false;
+    const look = async () => {
+      if (sessionChanged.size) return;
+      const shared = await sharedBook();
+      if (cancel || !shared?.lots?.length) return;
+      const incoming = (shared.lots as Lot[]).filter((lot) => (lot.managerRequest?.patch && Object.keys(lot.managerRequest.patch).length) || lot.residentRequest);
+      if (!incoming.length) return;
+      setLots((prev) => {
+        const byId = new Map(incoming.map((lot) => [lot.id, lot]));
+        const next = prev.map((lot) => {
+          const ask = byId.get(lot.id);
+          if (!ask) return lot;
+          const sameManager = JSON.stringify(lot.managerRequest ?? null) === JSON.stringify(ask.managerRequest ?? null);
+          const sameResident = JSON.stringify(lot.residentRequest ?? null) === JSON.stringify(ask.residentRequest ?? null);
+          if (sameManager && sameResident) return lot;
+          return withEmptyMow({ ...lot, managerRequest: ask.managerRequest ?? lot.managerRequest, residentRequest: ask.residentRequest ?? lot.residentRequest });
+        });
+        lotsRef.current = next;
+        return next;
+      });
+    };
+    void look();
+    const beat = window.setInterval(() => { void look(); }, 5000);
+    return () => {
+      cancel = true;
+      window.clearInterval(beat);
+    };
+  }, [hydrated, showMoney]);
 
   function saveNow() {
     setDataOpen(false);
@@ -2634,6 +2653,27 @@ function Home() {
 
   function saveLot(next: Lot) {
     const prevLot = lotsRef.current.find((item) => item.id === next.id);
+    if (manager && prevLot && !("managerRequest" in (next as Lot) && next.managerRequest === null)) {
+      const skip = new Set(["id", "managerRequest", "residentRequest", "history", "maintLog", "guests", "stickies", "otherDocs"]);
+      const patch: Partial<Lot> = { ...(prevLot.managerRequest?.patch ?? {}) };
+      for (const key of Object.keys(next) as (keyof Lot)[]) {
+        if (skip.has(String(key))) continue;
+        if (JSON.stringify(prevLot[key] ?? "") !== JSON.stringify(next[key] ?? "")) patch[key] = next[key] as never;
+      }
+      if (!Object.keys(patch).length) return;
+      const held = withEmptyMow({ ...prevLot, managerRequest: { at: new Date().toISOString(), by: managerName || "Manager", patch } });
+      setLots((prev) => {
+        const nextLots = prev.map((item) => (item.id === held.id ? held : item));
+        lotsRef.current = nextLots;
+        if (hydratedRef.current) {
+          rememberLots(nextLots);
+          void pushMaster(nextLots, [held.id], true);
+        }
+        return nextLots;
+      });
+      setQbNote(`Lot ${held.lot} sent to the landlord for approval.`);
+      return;
+    }
     const parkRate = lotsRef.current.find((item) => !isOutsideLot(item) && item.status === "Occupied" && (item.lotRent ?? "").trim())?.lotRent?.trim() || "540";
     const draft = !isOutsideLot(next) && next.status === "Occupied" && !(next.lotRent ?? "").trim() ? { ...next, lotRent: parkRate } : next;
     const lotRentChanged = Boolean(prevLot && (prevLot.lotRent ?? "").trim() && draft.status === "Occupied" && (prevLot.lotRent ?? "") !== (draft.lotRent ?? ""));
@@ -2656,7 +2696,8 @@ function Home() {
       lotsRef.current = nextLots;
       if (hydratedRef.current) {
         rememberLots(nextLots);
-        queueMaster(nextLots);
+        if (prevLot?.managerRequest || prevLot?.residentRequest || edited.residentRequest) void pushMaster(nextLots, [edited.id], true);
+        else queueMaster(nextLots);
       }
       return nextLots;
     });
@@ -2818,6 +2859,47 @@ function Home() {
 
   return (
     <main className="app" data-theme={dark ? "dark" : "light"} data-role={session?.role ?? "signed-out"}>
+      {showMoney ? (() => {
+        const managerAsk = lots.find((lot) => lot.managerRequest?.patch && Object.keys(lot.managerRequest.patch).length);
+        if (managerAsk) {
+          return (
+            <ManagerChangePopup
+              lot={managerAsk}
+              onApprove={() => saveLot({ ...managerAsk, ...managerAsk.managerRequest!.patch, managerRequest: null })}
+              onDeny={() => saveLot({ ...managerAsk, managerRequest: null })}
+            />
+          );
+        }
+        const residentAsk = lots.find((lot) => lot.residentRequest);
+        if (!residentAsk?.residentRequest) return null;
+        const ask = residentAsk.residentRequest;
+        const guests = [...(residentAsk.guests ?? [])];
+        if (ask.guestCard) {
+          if (guests[0]) guests[0] = { ...guests[0], card: ask.guestCard };
+          else guests.push({ ...blankGuest(), card: ask.guestCard });
+        }
+        return (
+          <ResidentChangePopup
+            lot={residentAsk}
+            onApprove={() => saveLot({
+              ...residentAsk,
+              name: ask.name,
+              phone: ask.phone,
+              email: ask.email,
+              homeYear: ask.homeYear ?? residentAsk.homeYear,
+              homeMake: ask.homeMake ?? residentAsk.homeMake,
+              homeModel: ask.homeModel ?? residentAsk.homeModel,
+              homeWidth: ask.homeWidth ?? residentAsk.homeWidth,
+              homeLength: ask.homeLength ?? residentAsk.homeLength,
+              homeWide: ask.homeWide === "Single Wide" || ask.homeWide === "Double Wide" ? ask.homeWide : residentAsk.homeWide,
+              guests,
+              guest: guests.length ? String(Math.min(guests.length, 5)) : residentAsk.guest,
+              residentRequest: null,
+            })}
+            onDeny={() => saveLot({ ...residentAsk, residentRequest: null })}
+          />
+        );
+      })() : null}
       <svg className="icon-defs" width="0" height="0" aria-hidden="true">
         <defs>
           <pattern id="maintStripes" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -4556,6 +4638,50 @@ function ResidentLot({ lot, onSave }: { lot: Lot; onSave: (next: Lot) => void })
         {sent ? <p className="quiet">Waiting for the landlord.</p> : null}
       </div>
     </aside>
+  );
+}
+
+
+
+function ResidentChangePopup({ lot, onApprove, onDeny }: { lot: Lot; onApprove: () => void; onDeny: () => void }) {
+  const ask = lot.residentRequest;
+  if (!ask) return null;
+  return (
+    <div className="change-pop" role="alertdialog" aria-label="Resident change">
+      <div className="change-card">
+        <p className="pet-title">Resident change</p>
+        <h3>Lot {lot.lot} · {lot.address} {lot.street}</h3>
+        <p>{ask.name || "Resident"} wants to update this home.</p>
+        <p>Name: {ask.name || "—"}</p>
+        <p>Phone: {ask.phone || "—"}</p>
+        <p>Email: {ask.email || "—"}</p>
+        {ask.guestCard?.name ? <p>Guest card: {ask.guestCard.name}</p> : null}
+        <div className="plant-row">
+          <button type="button" className="business-primary" onClick={onApprove}>Approve</button>
+          <button type="button" className="business-secondary" onClick={onDeny}>Deny</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ManagerChangePopup({ lot, onApprove, onDeny }: { lot: Lot; onApprove: () => void; onDeny: () => void }) {
+  const ask = lot.managerRequest;
+  if (!ask) return null;
+  const lines = Object.entries(ask.patch).slice(0, 10).map(([key, value]) => `${key}: ${typeof value === "string" || typeof value === "number" ? String(value) || "—" : "updated"}`);
+  return (
+    <div className="change-pop" role="alertdialog" aria-label="Manager change">
+      <div className="change-card">
+        <p className="pet-title">Manager change</p>
+        <h3>Lot {lot.lot} · {lot.address} {lot.street}</h3>
+        <p>{ask.by || "Manager"} wants to change this lot.</p>
+        {lines.map((line) => <p key={line}>{line}</p>)}
+        <div className="plant-row">
+          <button type="button" className="business-primary" onClick={onApprove}>Approve</button>
+          <button type="button" className="business-secondary" onClick={onDeny}>Deny</button>
+        </div>
+      </div>
+    </div>
   );
 }
 
