@@ -828,7 +828,10 @@ async function fileToData(file: File) {
 
 const APP_KEY_PREFIXES = ["magnolia-", "treatmentPlant", "vendorDirectory", "maint-requests", "rent-increases", "broadcast-history", "lease-", "photo-", "shutoff-"];
 
+const LOCAL_ONLY_KEYS = new Set(["magnolia-theme", "magnolia-last-map", "magnolia-session", "magnolia-remember", "magnolia-landlord-pass"]);
+
 function isAppKey(key: string) {
+  if (LOCAL_ONLY_KEYS.has(key)) return false;
   return APP_KEY_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
 
@@ -2587,6 +2590,40 @@ function Home() {
 
 
 
+
+  useEffect(() => {
+    if (!hydrated || !showMoney) return;
+    let cancel = false;
+    const look = async () => {
+      const shared = await sharedBook();
+      if (cancel || !shared?.lots?.length) return;
+      const incoming = (shared.lots as Lot[]).filter((lot) => (lot.managerRequest?.patch && Object.keys(lot.managerRequest.patch).length) || lot.residentRequest);
+      if (!incoming.length) return;
+      setLots((prev) => {
+        const byId = new Map(incoming.map((lot) => [lot.id, lot]));
+        let changed = false;
+        const next = prev.map((lot) => {
+          const ask = byId.get(lot.id);
+          if (!ask) return lot;
+          const sameManager = JSON.stringify(lot.managerRequest ?? null) === JSON.stringify(ask.managerRequest ?? null);
+          const sameResident = JSON.stringify(lot.residentRequest ?? null) === JSON.stringify(ask.residentRequest ?? null);
+          if (sameManager && sameResident) return lot;
+          changed = true;
+          return withEmptyMow({ ...lot, managerRequest: ask.managerRequest ?? null, residentRequest: ask.residentRequest ?? null });
+        });
+        if (!changed) return prev;
+        lotsRef.current = next;
+        return next;
+      });
+    };
+    void look();
+    const beat = window.setInterval(() => { void look(); }, 5000);
+    return () => {
+      cancel = true;
+      window.clearInterval(beat);
+    };
+  }, [hydrated, showMoney]);
+
   function saveNow() {
     setDataOpen(false);
     reportSync("saving");
@@ -2651,7 +2688,7 @@ function Home() {
         lotsRef.current = nextLots;
         if (hydratedRef.current) {
           rememberLots(nextLots);
-          void pushMaster(nextLots, [held.id], true);
+          void writeHardCopy(masterPayload(nextLots, nextLots.map((lot) => lot.id))).catch(() => setQbNote("Could not send the change to the landlord."));
         }
         return nextLots;
       });
@@ -4814,8 +4851,8 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
           if (panelRef.current) scrollRef.current = panelRef.current.scrollTop;
         }}
       >
-      {current.residentRequest ? <ResidentApproval lot={current} onSave={save} /> : null}
-      {current.managerRequest ? <ManagerApproval lot={current} onSave={save} /> : null}
+      {current.residentRequest && !manager && !resident ? <ResidentApproval lot={current} onSave={save} /> : null}
+      {current.managerRequest && !manager ? <ManagerApproval lot={current} onSave={save} /> : null}
       <div className="lot-head">
         <div className="head-address">
           <div className="head-top">

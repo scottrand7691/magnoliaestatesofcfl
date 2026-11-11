@@ -257,6 +257,11 @@ function sheet3(): Sheet {
 
 const SHEETS: Record<SheetId, Sheet> = { 1: sheet1(), 2: sheet2(), 3: sheet3() };
 
+function lastOnly(part: string) {
+  const comma = part.indexOf(",");
+  return (comma >= 0 ? part.slice(0, comma) : part).trim();
+}
+
 function mapNameLines(lot: Lot): string[] {
   if (!lot.name.trim()) {
     if (lot.status === "Empty") return ["Empty"];
@@ -265,11 +270,9 @@ function mapNameLines(lot: Lot): string[] {
   }
   const raw = displayName(lot).replace(/\s*\/\s*/g, "/");
   if (raw.includes("/") && !/house|office/i.test(raw)) {
-    return raw.split("/").map((part) => part.trim()).filter(Boolean);
+    return raw.split("/").map((part) => lastOnly(part)).filter(Boolean);
   }
-  const comma = raw.indexOf(",");
-  const head = (comma >= 0 ? raw.slice(0, comma) : raw).trim();
-  return splitSurnames(head);
+  return splitSurnames(lastOnly(raw));
 }
 
 function splitSurnames(surname: string): string[] {
