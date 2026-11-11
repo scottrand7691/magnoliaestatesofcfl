@@ -336,6 +336,8 @@ function newerRegister(left: RegisterBook | null, right: RegisterBook | null) {
 }
 
 async function readRegister(): Promise<RegisterBook | null> {
+  const shared = await sharedBook();
+  if (shared?.lots?.length) return shared;
   let server: RegisterBook | null = null;
   try { server = (await readMaster()) as RegisterBook | null; } catch { server = null; }
   const published = await publishedBook();
@@ -2520,7 +2522,7 @@ function Home() {
       let next = local;
       let master: RegisterBook | null = null;
       try {
-        master = await readRegister();
+        master = (await sharedBook()) ?? (await readRegister());
         if (master?.lots?.length) {
           if (master.store) restoreStore(master.store);
           next = (master.lots as Lot[]).map((lot) => withEmptyMow(lot));
@@ -2626,7 +2628,7 @@ function Home() {
       setHardState("loaded");
       setHardAt(new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }));
       setQbNote(`Loaded the hard copy. ${next.length} lots.`);
-      await hardRefresh();
+      try { localStorage.setItem("magnolia-boot-note", `Loaded the hard copy. ${next.length} lots.`); } catch { /* the notice is already on screen */ }
     })().catch(() => {
       reportSync("offline");
       setQbNote("Could not pull the newest register.");
