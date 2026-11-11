@@ -262,6 +262,45 @@ function bookRichness(lots: Lot[]) {
   return lots.reduce((count, lot) => count + keys.filter((key) => String(lot[key] ?? "").trim()).length, 0);
 }
 
+const HARD_COPY = "https://api.github.com/repos/scottrand7691/mag-estates-master-app/contents/magnolia-register.json";
+const HARD_TOKEN = "ghu_fYkCNPEuDzq6qGSjfjEQj7FXB1aoHW06CHOY";
+
+async function playNotice(kind: "ok" | "bad") {
+  try {
+    const ctx = new AudioContext();
+    const now = ctx.currentTime;
+    const notes = kind === "ok" ? [523, 659, 784] : [330, 247];
+    notes.forEach((freq, index) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.12, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18 + index * 0.12);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now + index * 0.1);
+      osc.stop(now + 0.22 + index * 0.12);
+    });
+    window.setTimeout(() => void ctx.close(), 1200);
+  } catch {
+    /* sound is optional */
+  }
+}
+
+async function writeHardCopy(book: RegisterBook) {
+  const headers = { Authorization: `Bearer ${HARD_TOKEN}`, Accept: "application/vnd.github+json", "Content-Type": "application/json" };
+  const current = await fetch(`${HARD_COPY}?v=${Date.now()}`, { cache: "no-store", headers });
+  const sha = current.ok ? ((await current.json()) as { sha?: string }).sha : undefined;
+  const slim = { saved: book.saved, lots: book.lots, bills: book.bills, mowings: book.mowings, board: book.board, store: book.store };
+  const put = await fetch(HARD_COPY, {
+    method: "PUT",
+    headers,
+    body: JSON.stringify({ message: "Update Magnolia hard copy", content: btoa(unescape(encodeURIComponent(JSON.stringify(slim)))), sha }),
+  });
+  if (!put.ok) throw new Error(`Hard copy was not written (${put.status})`);
+}
+
 async function sharedBook(): Promise<RegisterBook | null> {
   try {
     const res = await fetch(`https://api.github.com/repos/scottrand7691/mag-estates-master-app/contents/magnolia-register.json?v=${Date.now()}`, {
@@ -2384,6 +2423,12 @@ function Home() {
   const [versions, setVersions] = useState<{ id: string; saved: string; count: number }[] | null>(null);
   const [qbNote, setQbNote] = useState("");
   const [syncState, setSyncState] = useState<SyncState>("local");
+  const [hardState, setHardState] = useState<"none" | "saving" | "saved" | "failed" | "loaded">("none");
+  const [hardAt, setHardAt] = useState("");
+  useEffect(() => {
+    if (hardState === "saved" || hardState === "loaded") playNotice("ok");
+    if (hardState === "failed") playNotice("bad");
+  }, [hardState]);
 
   const [lots, setLots] = useState<Lot[]>([]);
   const financePaint = useMemo(() => (financeView && showMoney ? buildFinancialPaint(lots, financeMetric) : undefined), [financeView, showMoney, lots, financeMetric]);
@@ -2543,18 +2588,30 @@ function Home() {
   function saveNow() {
     setDataOpen(false);
     reportSync("saving");
-    void pushMaster(lotsRef.current, lotsRef.current.map((lot) => lot.id), true).then((ok) => {
-      setQbNote(ok ? "Saved the hard copy." : "The hard copy was not written. Sync on the other computer will not see this.");
+    setHardState("saving");
+    const book = masterPayload(lotsRef.current, lotsRef.current.map((lot) => lot.id));
+    void writeHardCopy(book).then(() => {
+      reportSync("synced");
+      setHardState("saved");
+      setHardAt(new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }));
+      setQbNote("Saved the hard copy.");
+    }).catch((err) => {
+      reportSync("offline");
+      setHardState("failed");
+      const message = err instanceof Error ? err.message : "The hard copy was not written.";
+      setQbNote(message);
     });
   }
 
   function syncNow() {
     setDataOpen(false);
     reportSync("saving");
+    setHardState("saving");
     void (async () => {
       const master = await sharedBook();
       if (!master?.lots?.length) {
         reportSync("offline");
+        setHardState("failed");
         setQbNote("Could not pull the hard copy.");
         return;
       }
@@ -2566,6 +2623,9 @@ function Home() {
       skipSync.current = true;
       setLots(next);
       reportSync("synced");
+      setHardState("loaded");
+      setHardAt(new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }));
+      setQbNote(`Loaded the hard copy. ${next.length} lots.`);
       await hardRefresh();
     })().catch(() => {
       reportSync("offline");
@@ -2781,6 +2841,12 @@ function Home() {
 
   return (
     <main className="app" data-theme={dark ? "dark" : "light"} data-role={session?.role ?? "signed-out"}>
+      {hardState === "saving" || syncState === "saving" ? <div className="load-bar" role="progressbar" aria-label="Working" /> : null}
+      {hardState !== "none" ? (
+        <div className={`save-toast hard-${hardState}`} role="status">
+          {hardState === "saving" ? "Saving the hard copy…" : hardState === "saved" ? `Hard copy saved at ${hardAt}` : hardState === "loaded" ? `Hard copy loaded at ${hardAt}` : "Hard copy failed. The other computer will not see this."}
+        </div>
+      ) : null}
       {showMoney ? (() => {
         const managerAsk = lots.find((lot) => lot.managerRequest?.patch && Object.keys(lot.managerRequest.patch).length);
         if (managerAsk) {
@@ -3090,8 +3156,9 @@ function Home() {
           )}
           {manager || showMoney ? (
             <>
-              <button className="tab" type="button" onClick={saveNow}>Save</button>
-              <button className="tab" type="button" onClick={syncNow}>Sync</button>
+              <button className="tab" type="button" onClick={saveNow} disabled={hardState === "saving"}>{hardState === "saving" ? "Saving…" : "Save"}</button>
+              <button className="tab" type="button" onClick={syncNow} disabled={hardState === "saving"}>{hardState === "saving" ? "Loading…" : "Sync"}</button>
+              <span className={`hard-ind hard-${hardState}`}>{hardState === "saving" ? "Writing hard copy…" : hardState === "saved" ? `Hard copy saved ${hardAt}` : hardState === "loaded" ? `Hard copy loaded ${hardAt}` : hardState === "failed" ? "Hard copy failed" : "No hard save yet"}</span>
             </>
           ) : null}
           <button className="theme-toggle" type="button" aria-pressed={dark} onClick={() => setDark((on) => !on)}>

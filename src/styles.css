@@ -4952,3 +4952,50 @@ html[data-theme="dark"] body,
 
 .late-fee { display: grid; gap: 2px; padding: 8px; border-radius: 8px; background: #fff4e5; }
 .late-fee p { margin: 0; }
+
+.load-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  z-index: 90;
+  background: #e7e1d6;
+  overflow: hidden;
+}
+.load-bar::after {
+  content: "";
+  display: block;
+  height: 100%;
+  width: 40%;
+  background: #2f6f4e;
+  animation: load-slide 1s ease-in-out infinite;
+}
+@keyframes load-slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(350%); }
+}
+.hard-ind {
+  align-self: center;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.hard-none { color: var(--color-muted); }
+.hard-saving { background: #fff4e5; color: #8a5a00; }
+.hard-saved, .hard-loaded { background: #e7f6ee; color: #1e7a46; }
+.hard-failed { background: #fde8e8; color: #a12323; }
+
+.save-toast {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 100;
+  padding: 14px 22px;
+  border-radius: 12px;
+  font-size: 16px;
+  font-weight: 700;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}
