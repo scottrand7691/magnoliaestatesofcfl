@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type FormEvent } from "react";
-import { PlatMap, SHEET_COPY, type SheetId } from "@/components/plat-maps";
+import { KeyMark, PersonMark, PlatMap, SHEET_COPY, SprayMark, type SheetId } from "@/components/plat-maps";
 import { AuditLog, logAudit, setAuditUser } from "@/components/wednesday/audit";
 import { HandymanBoard } from "@/components/wednesday/handyman";
 import { LowesShop } from "@/components/wednesday/lowes";
@@ -125,10 +125,11 @@ function lateDates(value?: string) {
 }
 
 
-function lateFee(rent: string, dates: string[], today = new Date()) {
+function lateFee(rent: string, dates: string[], today = new Date(), paid = "") {
   const base = Number(String(rent).replace(/[$,\s]/g, "")) || 0;
   const percent = Math.round(base * 0.1 * 100) / 100;
-  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const end = /^\d{4}-\d{2}-\d{2}$/.test(paid) ? new Date(`${paid}T00:00:00`) : today;
+  const start = new Date(end.getFullYear(), end.getMonth(), end.getDate());
   const rows = dates.filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date)).map((date) => {
     const due = new Date(`${date}T00:00:00`);
     const days = Math.max(0, Math.round((start.getTime() - due.getTime()) / 86400000));
@@ -302,19 +303,29 @@ async function writeHardCopy(book: RegisterBook) {
 }
 
 async function sharedBook(): Promise<RegisterBook | null> {
-  try {
-    const res = await fetch(`https://api.github.com/repos/scottrand7691/mag-estates-master-app/contents/magnolia-register.json?v=${Date.now()}`, {
-      cache: "no-store",
-      headers: { Accept: "application/vnd.github+json" },
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { content?: string };
-    if (!data.content) return null;
-    const book = JSON.parse(atob(data.content.replace(/\s/g, ""))) as RegisterBook;
-    return book?.lots?.length ? book : null;
-  } catch {
-    return null;
+  const urls = [
+    `${HARD_COPY}?v=${Date.now()}`,
+    `https://raw.githubusercontent.com/scottrand7691/mag-estates-master-app/main/magnolia-register.json?v=${Date.now()}`,
+  ];
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, {
+        cache: "no-store",
+        headers: url.includes("api.github.com")
+          ? { Authorization: `Bearer ${HARD_TOKEN}`, Accept: "application/vnd.github+json" }
+          : { Accept: "application/json" },
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      const book = (data?.content
+        ? JSON.parse(atob(String(data.content).replace(/\s/g, "")))
+        : data) as RegisterBook;
+      if (book?.lots?.length) return book;
+    } catch {
+      /* try the next copy */
+    }
   }
+  return null;
 }
 
 async function publishedBook(): Promise<RegisterBook | null> {
@@ -389,7 +400,7 @@ function loadLots(): Lot[] {
       if (!next) return withEmptyMow(lot);
       const status: LotStatus =
         next.status === "Empty" || next.status === "Open" || next.status === "Eviction" ? next.status : "Occupied";
-      return withEmptyMow({ ...lot, ...next, id: lot.id, status, phone: next.phone?.trim() ? next.phone : lot.phone, bouncedCheck: next.bouncedCheck ?? "", maintenance: next.maintenance ?? "", dogs: next.dogs === "1" || next.dogs === "2" ? next.dogs : "", cats: next.cats === "1" || next.cats === "2" ? next.cats : "", wiring: next.wiring === "Yes" || next.wiring === "No" ? next.wiring : "", homeIns: next.homeIns === "Yes" || next.homeIns === "No" ? next.homeIns : "", homeInsDate: next.homeInsDate ?? "", readyPower: next.readyPower === "Yes" ? "Yes" : "", readyClean: next.readyClean === "Yes" ? "Yes" : "", readyInspected: next.readyInspected === "Yes" ? "Yes" : "", zillow: next.zillow === "Yes" || next.zillow === "No" ? next.zillow : "", zillowUrl: next.zillowUrl ?? "", homeYear: next.homeYear ?? "", homeMake: next.homeMake ?? "", homeModel: next.homeModel ?? "", homeWidth: next.homeWidth ?? "", homeLength: next.homeLength ?? "", homeWide: next.homeWide === "Single Wide" || next.homeWide === "Double Wide" ? next.homeWide : "", roofAge: next.roofAge ?? "", roofMaterial: next.roofMaterial ?? "", roofInstalled: next.roofInstalled ?? "", roofReplace: next.roofReplace === "Yes" || next.roofReplace === "No" ? next.roofReplace : "", acCleaning: next.acCleaning ?? "", acService: next.acService ?? "", inspectionDate: next.inspectionDate ?? "", inspectionNotes: next.inspectionNotes ?? "", moveIn: next.moveIn ?? "", rentDue: next.rentDue ?? "", deposit: next.deposit ?? "", balance: next.balance ?? "", noticeDate: next.noticeDate ?? "", noticeNote: next.noticeNote ?? "", photo: next.photo ?? "", lease: next.lease?.data ? next.lease : null, rulesReceipt: next.rulesReceipt?.data ? next.rulesReceipt : null, background: next.background?.data ? next.background : null, otherDocs: Array.isArray(next.otherDocs) ? next.otherDocs : [], leaseEnd: next.leaseEnd ?? "", emergencyName: next.emergencyName ?? "", emergencyPhone: next.emergencyPhone ?? "", courtDate: next.courtDate ?? "", courtNote: next.courtNote ?? "", waitName: next.waitName ?? "", waitPhone: next.waitPhone ?? "", history: Array.isArray(next.history) ? next.history : [], maintLog: Array.isArray(next.maintLog) ? next.maintLog : [], noticeFile: next.noticeFile?.data ? next.noticeFile : null, rentInc2026: next.rentInc2026 ?? "", rentInc2027: next.rentInc2027 ?? "", social4: next.social4 || (lot.id === "8" ? "4821" : "") });
+      return withEmptyMow({ ...lot, ...next, id: lot.id, status, phone: next.phone?.trim() ? next.phone : lot.phone, bouncedCheck: next.bouncedCheck ?? "", maintenance: next.maintenance ?? "", dogs: next.dogs === "1" || next.dogs === "2" ? next.dogs : "", cats: next.cats === "1" || next.cats === "2" ? next.cats : "", wiring: next.wiring === "Yes" || next.wiring === "No" ? next.wiring : "", homeIns: next.homeIns === "Yes" || next.homeIns === "No" ? next.homeIns : "", homeInsDate: next.homeInsDate ?? "", readyPower: next.readyPower === "Yes" ? "Yes" : "", readyClean: next.readyClean === "Yes" ? "Yes" : "", readyInspected: next.readyInspected === "Yes" ? "Yes" : "", zillow: next.zillow === "Yes" || next.zillow === "No" ? next.zillow : "", zillowUrl: next.zillowUrl ?? "", homeYear: next.homeYear ?? "", homeMake: next.homeMake ?? "", homeModel: next.homeModel ?? "", homeWidth: next.homeWidth ?? "", homeLength: next.homeLength ?? "", homeWide: next.homeWide === "Single Wide" || next.homeWide === "Double Wide" ? next.homeWide : "", roofAge: next.roofAge ?? "", roofMaterial: next.roofMaterial ?? "", roofInstalled: next.roofInstalled ?? "", roofReplace: next.roofReplace === "Yes" || next.roofReplace === "No" ? next.roofReplace : "", acCleaning: next.acCleaning ?? "", acService: next.acService ?? "", inspectionDate: next.inspectionDate ?? "", inspectionNotes: next.inspectionNotes ?? "", moveIn: next.moveIn ?? "", rentDue: next.rentDue ?? "", deposit: next.deposit ?? "", balance: next.balance ?? "", noticeDate: next.noticeDate ?? "", noticeNote: next.noticeNote ?? "", photo: next.photo ?? "", lease: next.lease?.data ? next.lease : null, rulesReceipt: next.rulesReceipt?.data ? next.rulesReceipt : null, background: next.background?.data ? next.background : null, otherDocs: Array.isArray(next.otherDocs) ? next.otherDocs : [], leaseEnd: next.leaseEnd ?? "", emergencyName: next.emergencyName ?? "", emergencyPhone: next.emergencyPhone ?? "", courtDate: next.courtDate ?? "", courtNote: next.courtNote ?? "", waitName: next.waitName ?? "", waitPhone: next.waitPhone ?? "", history: Array.isArray(next.history) ? next.history : [], maintLog: Array.isArray(next.maintLog) ? next.maintLog : [], noticeFile: next.noticeFile?.data ? next.noticeFile : null, rentInc2026: next.rentInc2026 ?? "", rentInc2027: next.rentInc2027 ?? "", rentHistory: Array.isArray(next.rentHistory) ? next.rentHistory : lot.rentHistory ?? [], social4: next.social4 || (lot.id === "8" ? "4821" : "") });
     });
   } catch {
     return LOTS.map(withEmptyMow);
@@ -626,6 +637,41 @@ function saveNoticeForm(kind: NoticeKind, file: NoticeForm | null) {
   else delete next[kind];
   try { localStorage.setItem(NOTICE_FORM_KEY, JSON.stringify(next)); } catch { /* the print still uses this visit */ }
   return next;
+}
+
+
+function printIncreaseLetter(lot: Lot) {
+  const win = window.open("", "_blank");
+  if (!win) return;
+  const current = lot.rent?.trim() || "the current rent";
+  const next = lot.rentInc2026?.trim();
+  const later = lot.rentInc2027?.trim();
+  const lines = [
+    next ? `Starting August 1, 2026, the monthly rent will be ${next}.` : "",
+    later ? `Starting August 1, 2027, the monthly rent will be ${later}.` : "",
+  ].filter(Boolean).join("\n\n");
+  win.document.open();
+  win.document.write(`<!doctype html><html><head><title>Rent increase · Lot ${escapeHtml(lot.lot)}</title><style>
+    @page { size: letter; margin: 0.75in; }
+    body { margin: 0; color: #1c1916; font: 16px/1.45 Georgia, serif; }
+    h1 { margin: 0 0 4px; font-size: 18px; letter-spacing: 0.08em; text-transform: uppercase; }
+    .date, .who { margin: 24px 0; }
+    h2 { margin: 0 0 12px; font-size: 16px; letter-spacing: 0.12em; text-transform: uppercase; }
+    p { margin: 0 0 12px; white-space: pre-wrap; }
+  </style></head><body>
+    <h1>Magnolia Central of Florida Estates</h1>
+    <p class="date">${escapeHtml(new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }))}</p>
+    <p class="who">${escapeHtml(displayName(lot))}<br>${escapeHtml(`${lot.address} ${lot.street}`.trim())}<br>Lot ${escapeHtml(lot.lot)}</p>
+    <h2>Rent increase notice</h2>
+    <p>This is notice that the rent for your home will change.</p>
+    <p>Current rent: ${escapeHtml(current)}</p>
+    <p>${escapeHtml(lines || "A new rent amount has not been entered yet.")}</p>
+    <p>Please contact the office if you have a question.</p>
+  </body></html>`);
+  win.document.close();
+  const go = () => { if (!win.closed) { win.focus(); win.print(); } };
+  win.onload = () => setTimeout(go, 250);
+  setTimeout(go, 600);
 }
 
 function printNotice(lot: Lot, kind: NoticeKind = "other") {
@@ -1377,12 +1423,29 @@ function BusinessBoard({ lots }: { lots: Lot[] }) {
     const link = document.createElement("a"); link.href = url; link.download = "business-task-tracker.csv"; link.click(); URL.revokeObjectURL(url);
   }
 
+  const month = new Date().toISOString().slice(0, 7);
+  const expiring = lots.flatMap((lot) => {
+    const rows: { id: string; lot: string; what: string; date: string }[] = [];
+    if ((lot.leaseEnd ?? "").startsWith(month)) rows.push({ id: lot.id + "-lease", lot: `Lot ${lot.lot}`, what: "Lease", date: lot.leaseEnd ?? "" });
+    if ((lot.homeInsDate ?? "").startsWith(month)) rows.push({ id: lot.id + "-ins", lot: `Lot ${lot.lot}`, what: "Insurance", date: lot.homeInsDate ?? "" });
+    for (const stay of lot.history ?? []) {
+      if ((stay.depositDue ?? "").startsWith(month) && stay.depositChoice !== "Return" && stay.depositChoice !== "Keep") {
+        rows.push({ id: lot.id + "-dep-" + stay.depositDue, lot: `Lot ${lot.lot}`, what: `Deposit · ${stay.name || "Former tenant"}`, date: stay.depositDue ?? "" });
+      }
+    }
+    return rows;
+  });
   return <div className="business-board">
     <div className="business-metrics">
-      <button className="business-metric metric-overdue" type="button" onClick={() => setFilter("Overdue")}><span>Overdue</span><strong>{overdue.length}</strong><small>Past due · incomplete</small></button>
-      <button className="business-metric" type="button" onClick={() => setFilter("Due soon")}><span>Due in 30 days</span><strong>{upcoming.length}</strong><small>Upcoming deadlines</small></button>
-      <button className="business-metric" type="button" onClick={() => setFilter("Follow-up due")}><span>Follow-up due</span><strong>{followUpsDue.length}</strong><small>Check on the next action</small></button>
-      <button className="business-metric" type="button" onClick={() => setFilter("Title work")}><span>Open title work</span><strong>{active.filter((task) => task.category === "Title work").length}</strong><small>Transfers and documents</small></button>
+      <button className="business-metric metric-overdue" type="button" onClick={() => setFilter("Overdue")}><span>Overdue</span><strong>{overdue.length}</strong><small>Past due</small></button>
+      <button className="business-metric" type="button" onClick={() => setFilter("Due soon")}><span>Due in 30 days</span><strong>{upcoming.length}</strong><small>Upcoming</small></button>
+      <button className="business-metric" type="button" onClick={() => setFilter("Follow-up due")}><span>Follow-up due</span><strong>{followUpsDue.length}</strong><small>Next action</small></button>
+      <button className="business-metric" type="button" onClick={() => setFilter("Title work")}><span>Open title work</span><strong>{active.filter((task) => task.category === "Title work").length}</strong><small>Transfers</small></button>
+      <div className="business-metric">
+        <span>Expiring this month</span>
+        <strong>{expiring.length}</strong>
+        <small>{expiring.length ? expiring.slice(0, 3).map((item) => `${item.lot} ${item.what}`).join(" · ") : "None"}</small>
+      </div>
     </div>
     <div className="business-heading"><div><p className="eyebrow">OPERATIONS WORKSPACE</p><h2>Business center</h2><p className="business-subtitle">Shared renewals, title work, registrations, documents, and follow-ups.</p></div></div>
     {storageError ? <div className="business-error" role="alert">{storageError}<button className="business-secondary" type="button" onClick={() => setStorageError("")}>Dismiss</button></div> : null}
@@ -1479,6 +1542,25 @@ const MESSAGE_INK: Record<string, string> = {
   "rgba(255, 64, 64, 0.55)": "#9b1c1c",
   "rgba(255, 230, 40, 0.75)": "#6b4e00",
 };
+
+
+function needsWash(lot: { pressureWash?: string; washDate?: string }) {
+  if (lot.pressureWash === "Needs") return true;
+  const date = lot.washDate?.slice(0, 10) ?? "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const then = new Date(`${date}T00:00:00`);
+  const due = new Date(then);
+  due.setMonth(due.getMonth() + 6);
+  return due.getTime() <= Date.now();
+}
+
+function messageStamp(note: { id: string; when?: string }) {
+  const raw = note.when || (note.id.startsWith("board-") ? note.id.slice(6) : "");
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
 function messageInk(color: string) {
   return MESSAGE_INK[color] || (/^#|^rgb/.test(color) ? color : "#111");
 }
@@ -1699,7 +1781,7 @@ function MeetingBoard({ lots, onOpen, onSave, resident = false }: { lots: Lot[];
     if (!body || (kind === "reminder" && !when)) return;
     setNotes((current) => {
       const stickiesNow = current.filter((item) => item.kind === "sticky").length;
-      return [{ id: `board-${Date.now()}`, kind, text: body, when: kind === "reminder" ? when : "", color: kind === "message" ? messageColor : STICKY_COLORS[current.length % STICKY_COLORS.length], x: kind === "sticky" ? 12 + (stickiesNow % 4) * 176 : undefined, y: kind === "sticky" ? 12 : undefined }, ...current];
+      return [{ id: `board-${Date.now()}`, kind, text: body, when: kind === "reminder" ? when : new Date().toISOString(), color: kind === "message" ? messageColor : STICKY_COLORS[current.length % STICKY_COLORS.length], x: kind === "sticky" ? 12 + (stickiesNow % 4) * 176 : undefined, y: kind === "sticky" ? 12 : undefined }, ...current];
     });
     setText("");
     if (kind === "reminder") setWhen("");
@@ -1781,7 +1863,7 @@ function MeetingBoard({ lots, onOpen, onSave, resident = false }: { lots: Lot[];
             {emergencies.map((note) => (
               <li key={note.id}>
                 <p>{note.text.replace(/^EMERGENCY:\s*/, "")}</p>
-                {note.when ? <time>{new Date(note.when).toLocaleString()}</time> : null}
+                <small className="message-stamp">{messageStamp(note)}</small>
               </li>
             ))}
           </ul>
@@ -1932,7 +2014,7 @@ function MeetingBoard({ lots, onOpen, onSave, resident = false }: { lots: Lot[];
               <ul className="meeting-messages">
                 {(messagesOpen ? chat : chat.slice(0, 2)).map((note, index) => (
                   <li key={note.id} data-message-id={note.id} className={dropHint === `message:${note.id}` ? "drop-ready" : ""}>
-                    <p>{index === 0 ? <b>Latest</b> : index === 1 ? <b>Previous</b> : null} <span className="message-ink" style={{ color: messageInk(note.color) }}>{note.text}</span></p>
+                    <p>{index === 0 ? <b>Latest</b> : index === 1 ? <b>Previous</b> : null} <span className="message-line"><span className="message-ink" style={{ color: messageInk(note.color) }}>{note.text}</span><small className="message-stamp">{messageStamp(note)}</small></span></p>
                     <PinMarks notes={notes} pin={`message:${note.id}`} open={openPin} onOpen={setOpenPin} onRemove={forgetPin} />
                     <button type="button" aria-label="Remove message" onClick={() => setNotes((current) => current.filter((item) => item.id !== note.id))}>×</button>
                   </li>
@@ -2249,7 +2331,7 @@ function BillsBoard({ onChange, children }: { onChange?: (bills: ParkBill[]) => 
           const tone = billTone(days);
           return (
             <article className={"bill-row " + tone} key={bill.id}>
-              <h3>{bill.name}</h3>
+              <input aria-label="Expense name" value={bill.name} onChange={(event) => update(bill.id, { name: event.target.value })} />
               <label>
                 Amount
                 <input
@@ -2268,6 +2350,9 @@ function BillsBoard({ onChange, children }: { onChange?: (bills: ParkBill[]) => 
           );
         })}
       </div>
+      <button className="business-primary" type="button" onClick={() => setBills((current) => [...current, { id: `expense-${Date.now()}`, name: "New expense", amount: "", due: "" }])}>
+        Add business expense
+      </button>
     </div>
   );
 }
@@ -2666,9 +2751,10 @@ function Home() {
       setHardAt(new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }));
       setQbNote(`Loaded the hard copy. ${next.length} lots.`);
       try { localStorage.setItem("magnolia-boot-note", `Loaded the hard copy. ${next.length} lots.`); } catch { /* the notice is already on screen */ }
-    })().catch(() => {
+    })().catch((err) => {
       reportSync("offline");
-      setQbNote("Could not pull the newest register.");
+      setHardState("failed");
+      setQbNote(err instanceof Error ? err.message : "Could not pull the newest register.");
     });
   }
 
@@ -2883,7 +2969,7 @@ function Home() {
       {hardState === "saving" || syncState === "saving" ? <div className="load-bar" role="progressbar" aria-label="Working" /> : null}
       {hardState !== "none" ? (
         <div className={`save-toast hard-${hardState}`} role="status">
-          {hardState === "saving" ? "Saving the hard copy…" : hardState === "saved" ? `Hard copy saved at ${hardAt}` : hardState === "loaded" ? `Hard copy loaded at ${hardAt}` : "Hard copy failed. The other computer will not see this."}
+          {hardState === "saving" ? "Working…" : hardState === "saved" ? `Hard copy saved at ${hardAt}` : hardState === "loaded" ? `Hard copy loaded at ${hardAt}` : "Could not reach the hard copy. Try again."}
         </div>
       ) : null}
       {showMoney ? (() => {
@@ -2892,8 +2978,8 @@ function Home() {
           return (
             <ManagerChangePopup
               lot={managerAsk}
-              onApprove={() => saveLot({ ...managerAsk, ...managerAsk.managerRequest!.patch, managerRequest: null })}
-              onDeny={() => saveLot({ ...managerAsk, managerRequest: null })}
+              onApprove={() => saveLot({ ...managerAsk, ...managerAsk.managerRequest!.patch, managerRequest: null, changeLog: [{ at: new Date().toISOString(), by: managerAsk.managerRequest?.by || "Manager", action: "approved", summary: Object.keys(managerAsk.managerRequest?.patch ?? {}).slice(0, 6).join(", ") || "Change" }, ...(managerAsk.changeLog ?? [])] })}
+              onDeny={() => saveLot({ ...managerAsk, managerRequest: null, changeLog: [{ at: new Date().toISOString(), by: managerAsk.managerRequest?.by || "Manager", action: "denied", summary: Object.keys(managerAsk.managerRequest?.patch ?? {}).slice(0, 6).join(", ") || "Change" }, ...(managerAsk.changeLog ?? [])] })}
             />
           );
         }
@@ -3197,7 +3283,7 @@ function Home() {
             <>
               <button className="tab" type="button" onClick={saveNow} disabled={hardState === "saving"}>{hardState === "saving" ? "Saving…" : "Save"}</button>
               <button className="tab" type="button" onClick={syncNow} disabled={hardState === "saving"}>{hardState === "saving" ? "Loading…" : "Sync"}</button>
-              <span className={`hard-ind hard-${hardState}`}>{hardState === "saving" ? "Writing hard copy…" : hardState === "saved" ? `Hard copy saved ${hardAt}` : hardState === "loaded" ? `Hard copy loaded ${hardAt}` : hardState === "failed" ? "Hard copy failed" : "No hard save yet"}</span>
+              {hardState !== "none" ? <span className={`hard-ind hard-${hardState}`}>{hardState === "saving" ? "Writing hard copy…" : hardState === "saved" ? `Hard copy saved ${hardAt}` : hardState === "loaded" ? `Hard copy loaded ${hardAt}` : "Hard copy failed"}</span> : null}
             </>
           ) : null}
           <button className="theme-toggle" type="button" aria-pressed={dark} onClick={() => setDark((on) => !on)}>
@@ -3247,7 +3333,8 @@ function Home() {
               <FinanceLegend metric={financeMetric} onMetric={setFinanceMetric} />
             ) : legendOn ? (
               <>
-                <span><i className="swatch" /> Occupied</span>
+                <span><i className="swatch owner" /> Owner</span>
+                <span><i className="swatch renter" /> Renter</span>
                 <span><i className="swatch empty" /> Empty</span>
                 <span><i className="swatch open" /> Office</span>
                 <span><i className="swatch notes" /> Issues</span>
@@ -3257,16 +3344,19 @@ function Home() {
                 <span><i className="swatch roof" /> Roof</span>
                 <span><i className="swatch maint" /> Maint</span>
                 <span><i className="swatch eviction" /> Eviction</span>
+                <span><i className="swatch lease" /> Lease</span>
+                <span><i className="swatch deposit" /> Deposit</span>
               </>
             ) : null}
             {symbols ? (
               <span className="symbol-key">
                 <i className="swatch mow-flag" /> mow
+                <i className="swatch owe-flag" /> owe-mow
                 <i className="swatch unmowed-flag" /> unmowed
-                <i className="swatch spray" /> needs wash
+                <svg className="legend-symbol" viewBox="0 0 16 16" width="22" height="22" aria-hidden="true"><SprayMark x={0} y={0} s={16} /></svg> needs wash
                 <i className="swatch sticky-note" /> sticky
-                <i className="swatch key-mark" /> key
-                <i className="swatch guest-mark" /> guest
+                <svg className="legend-symbol" viewBox="0 0 16 16" width="22" height="22" aria-hidden="true"><KeyMark x={0} y={0} s={16} /></svg> key
+                <svg className="legend-symbol" viewBox="0 0 16 16" width="22" height="22" aria-hidden="true"><PersonMark x={0} y={0} s={16} fill="#ff5a00" /></svg> guest
               </span>
             ) : null}
           </div>
@@ -3430,7 +3520,6 @@ function Home() {
             <TreatmentPlant />
           ) : view === "handyman" ? (
             <div className="maint-page">
-              <LowesShop />
               <div className="seg maint-tabs">
                 <button className="filter" type="button" aria-pressed={maintTab === "work"} onClick={() => setMaintTab("work")}>
                   Work orders
@@ -3439,7 +3528,7 @@ function Home() {
                   Inventory
                 </button>
               </div>
-              {maintTab === "inventory" ? <Inventory /> : <HandymanBoard lots={lots} />}
+              {maintTab === "inventory" ? <Inventory /> : <><HandymanBoard lots={lots} onOpen={openLot} /><LowesShop /></>}
             </div>
           ) : view === "vendors" ? (
             vendorId ? <VendorPortal vendorId={vendorId} /> : <VendorDirectory />
@@ -4779,7 +4868,8 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
   useEffect(() => {
     if (focusTab === "mow") setTab("maintenance");
     else if (focusTab) setTab(focusTab);
-    else if (lot && tab === "empty" && lot.status !== "Empty") setTab("personal");
+    else if (lot && tab === "empty" && lot.status !== "Empty") setTab(lot.status === "Open" ? "home" : "personal");
+    else if (lot && lot.status === "Open" && (tab === "personal" || tab === "rent")) setTab("home");
   }, [lot?.id, lot?.status, focusTab]);
 
   const focused = useRef("");
@@ -4821,7 +4911,7 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
   const current = lot.managerRequest?.patch ? { ...lot, ...lot.managerRequest.patch, id: lot.id } : lot;
   const mates = neighbors(lots, current);
   const phoneDigits = current.phone.replace(/[^\d+]/g, "");
-  const rentMark = Boolean(current.lateRent?.trim() || current.bouncedCheck?.trim());
+  const rentMark = Boolean(!current.rentPaid && (current.lateRent?.trim() || current.bouncedCheck?.trim()));
   const notesMark = Boolean(current.issues?.trim() || current.violations?.trim());
   const save = (next: Partial<Lot>) => {
     if (panelRef.current) scrollRef.current = panelRef.current.scrollTop;
@@ -4889,6 +4979,7 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
           <span className="phone-line">
             <input value={formatPhone(current.phone)} inputMode="tel" maxLength={12} placeholder="Phone" aria-invalid={Boolean(current.phone) && !phoneValid(current.phone)} onChange={(e) => save({ phone: formatPhone(e.target.value) })} />
             {phoneDigits ? <a href={`tel:${phoneDigits}`}>Call</a> : null}
+            {phoneDigits ? <a href={`sms:${phoneDigits}`}>Text</a> : null}
           </span>
         </label>
         <label className="head-status">
@@ -4903,7 +4994,7 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
                 setTab("empty");
                 return;
               }
-              save({ status });
+              save({ status, emptySince: status === "Empty" ? (lot.emptySince || new Date().toISOString().slice(0, 10)) : "" });
               if (status === "Empty") setTab("empty");
               else if (tab === "empty") setTab("personal");
             }}
@@ -4932,7 +5023,7 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
               ["maintenance", "Maintenance"],
               ["notes", "Notes"],
             ] as const)
-        ).filter(([id]) => !(manager && id === "rent")).map(([id, label]) => {
+        ).filter(([id]) => !(manager && id === "rent")).filter(([id]) => lot.status !== "Open" || (id !== "personal" && id !== "rent")).map(([id, label]) => {
           const mark = (id === "rent" && rentMark) || (id === "notes" && notesMark);
           return (
             <button key={id} type="button" role="tab" data-tab={id} aria-pressed={tab === id} onClick={() => setTab(id)}>
@@ -5085,17 +5176,34 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
               ))}
             </div>
           ) : null}
-          <label className="wiring-field">
-            <span>Violations</span>
-            <textarea rows={3} value={lot.violations} onChange={(e) => save({ violations: e.target.value })} />
-          </label>
+          <LotExtras values={lot} part="notice" onChange={save} />
           <button className="filter" type="button" onClick={onAlert}>
             Emergency broadcast
           </button>
+          {lot.notices?.length ? (
+            <div className="late-fee">
+              <p className="pet-title">Notices</p>
+              {lot.notices.slice(0, 8).map((item, index) => <p key={index}>{item.at.slice(0, 10)} · {item.kind}{item.note ? ` · ${item.note}` : ""}</p>)}
+            </div>
+          ) : null}
+          {lot.changeLog?.length ? (
+            <div className="late-fee">
+              <p className="pet-title">Manager changes</p>
+              {lot.changeLog.slice(0, 8).map((item, index) => <p key={index}>{item.at.slice(0, 10)} · {item.action} · {item.by || "Manager"} · {item.summary}</p>)}
+            </div>
+          ) : null}
         </div>
       ) : null}
       {tab === "empty" ? (
         <>
+          {(lot.history ?? []).filter((stay) => stay.depositDue && stay.depositChoice !== "Return" && stay.depositChoice !== "Keep").map((stay, index) => {
+            const left = Math.round((new Date(`${stay.depositDue}T00:00:00`).getTime() - Date.now()) / 86400000);
+            return <div key={index} className="late-fee"><p>{stay.name || "Former tenant"} deposit: {left < 0 ? `${Math.abs(left)} days past` : `${left} day${left === 1 ? "" : "s"} left`} · due {stay.depositDue}</p></div>;
+          })}
+          <div className="late-fee">
+            <p>Vacant {lot.emptySince ? `${Math.max(0, Math.round((Date.now() - new Date(lot.emptySince + "T00:00:00").getTime()) / 86400000))} days since ${lot.emptySince}` : "date not set"}.</p>
+            <label>Turn orange after <input type="number" min={1} defaultValue={(() => { try { return localStorage.getItem("magnolia-vacant-days") || "30"; } catch { return "30"; } })()} onChange={(e) => { try { localStorage.setItem("magnolia-vacant-days", e.target.value || "30"); } catch { /* this device only */ } }} /> days</label>
+          </div>
           <PreviousTenants values={lot} onChange={save} />
           <EmptyLotChecklist lot={lot} onChange={save} />
           <LotExtras values={lot} part="empty" onChange={save} />
@@ -5354,6 +5462,60 @@ function shortDay(value?: string) {
   if (!day) return value?.trim() || "—";
   const [y, m, d] = day.split("-").map(Number);
   return new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+
+function LotWorkOrder({ values, onChange, label = "Add work order", prefix = "" }: { values: Lot; onChange: (next: Partial<Lot>) => void; label?: string; prefix?: string }) {
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const [photo, setPhoto] = useState("");
+  function add() {
+    if (!note.trim() && !photo) return;
+    onChange({
+      maintLog: [{ id: String(Date.now()), date: dayStamp(), note: [prefix, note.trim() || "Photo"].filter(Boolean).join(": "), done: "", photo }, ...(values.maintLog ?? [])],
+    });
+    setNote("");
+    setPhoto("");
+    setOpen(false);
+  }
+  return (
+    <>
+      <button type="button" className="business-primary" onClick={() => setOpen(true)}>{label}</button>
+      {(values.maintLog ?? []).filter((job) => job.done !== "Yes").map((job) => (
+        <p key={job.id}>{job.date} · {job.note}</p>
+      ))}
+      {open ? (
+        <div className="notice-pop" role="presentation" onClick={() => setOpen(false)}>
+          <div className="notice-card" role="dialog" aria-label="Add work order" onClick={(e) => e.stopPropagation()}>
+            <p className="pet-title">Add work order</p>
+            <label className="wiring-field">
+              <span>Lot</span>
+              <input value={`Lot ${values.lot} · ${values.address} ${values.street}`} readOnly />
+            </label>
+            <label className="wiring-field">
+              <span>Note</span>
+              <textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} />
+            </label>
+            <label className="wiring-field">
+              <span>Photo</span>
+              <input type="file" accept="image/*" onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = () => setPhoto(String(reader.result || ""));
+                reader.readAsDataURL(file);
+              }} />
+            </label>
+            {photo ? <img src={photo} alt="" style={{ maxWidth: 160 }} /> : null}
+            <div className="notice-actions">
+              <button className="business-primary" type="button" onClick={add}>Add</button>
+              <button className="filter" type="button" onClick={() => setOpen(false)}>Close</button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
 }
 
 function Fold({ title, children }: { title: string; children: ReactNode }) {
@@ -6488,7 +6650,7 @@ function LotExtras({
   onChange: (next: Partial<Lot>) => void;
   onMoveOut?: () => void;
   onRentRoll?: () => void;
-  part: "personal" | "home" | "rent" | "notes" | "maintenance" | "empty";
+  part: "personal" | "home" | "rent" | "notes" | "maintenance" | "empty" | "notice";
 }) {
   const yn = (value?: string) => (value === "Yes" || value === "No" ? value : "");
   const [noticeOpen, setNoticeOpen] = useState(false);
@@ -6501,14 +6663,7 @@ function LotExtras({
       <>
       <div className="pet-block">
         <p className="pet-title">Maintenance</p>
-        <label className="wiring-field">
-          <span>Maintenance</span>
-          <input value={values.maintenance ?? ""} placeholder="Leak" onChange={(e) => onChange({ maintenance: e.target.value })} />
-        </label>
-        <label className="wiring-field">
-          <span>Cost</span>
-          <input value={values.maintCost ?? ""} inputMode="decimal" onChange={(e) => onChange({ maintCost: e.target.value })} />
-        </label>
+        <LotWorkOrder values={values} onChange={onChange} />
       </div>
       <div className="pet-block" data-detail="mow">
         <p className="pet-title">MOW</p>
@@ -6540,21 +6695,35 @@ function LotExtras({
         <div className="pet-row">
           <label>
             <span>Cleaning</span>
-            <input value={values.acCleaning ?? ""} onChange={(e) => onChange({ acCleaning: e.target.value })} />
+            <input type="date" value={(values.acCleaning ?? "").slice(0, 10)} onChange={(e) => onChange({ acCleaning: e.target.value })} />
           </label>
           <label>
             <span>Service</span>
-            <input value={values.acService ?? ""} onChange={(e) => onChange({ acService: e.target.value })} />
+            <input type="date" value={(values.acService ?? "").slice(0, 10)} onChange={(e) => onChange({ acService: e.target.value })} />
           </label>
         </div>
         <label className="wiring-field">
           <span>Filter</span>
-          <input value={values.acFilter ?? ""} onChange={(e) => onChange({ acFilter: e.target.value })} />
+          <input type="date" value={(values.acFilter ?? "").slice(0, 10)} onChange={(e) => onChange({ acFilter: e.target.value })} />
         </label>
+        <LotWorkOrder values={values} onChange={onChange} label="AC Work order" prefix="AC" />
+      </div>
+      <div className="pet-block">
+        <p className="pet-title">Pressure wash</p>
         <label className="wiring-field">
-          <span>Cost</span>
-          <input value={values.acCost ?? ""} inputMode="decimal" onChange={(e) => onChange({ acCost: e.target.value })} />
+          <span>Last washed</span>
+          <input type="date" value={(values.washDate ?? "").slice(0, 10)} onChange={(e) => {
+            const washDate = e.target.value;
+            const due = washDate ? new Date(`${washDate}T00:00:00`) : null;
+            if (due) due.setMonth(due.getMonth() + 6);
+            onChange({ washDate, pressureWash: due && due.getTime() <= Date.now() ? "Needs" : "" });
+          }} />
         </label>
+        <label className="stock-check">
+          <input type="checkbox" checked={needsWash(values)} onChange={(e) => onChange({ pressureWash: e.target.checked ? "Needs" : "" })} />
+          <span>Needs washed</span>
+        </label>
+        {needsWash(values) && values.washDate ? <p>Due again. Last washed {values.washDate.slice(0, 10)}.</p> : values.washDate ? <p>Next wash 6 months after {values.washDate.slice(0, 10)}.</p> : null}
       </div>
       <div className="pet-block">
         <p className="pet-title">Roof</p>
@@ -6588,30 +6757,6 @@ function LotExtras({
         </label>
       </div>
       <div className="pet-block">
-        <p className="pet-title">Pressure wash</p>
-        <label className="wiring-field">
-          <span>Pressure wash</span>
-          <select
-            className="mow-select"
-            value={values.pressureWash === "Yes" || values.pressureWash === "Needs" ? values.pressureWash : ""}
-            onChange={(e) => {
-              const pressureWash = e.target.value;
-              onChange({ pressureWash, washDate: pressureWash === "Yes" ? values.washDate?.trim() || dayStamp() : "" });
-            }}
-          >
-            <option value="">—</option>
-            <option>Yes</option>
-            <option>Needs</option>
-          </select>
-        </label>
-        {values.pressureWash === "Yes" ? (
-          <label className="wiring-field">
-            <span>Date</span>
-            <input type="date" value={(values.washDate ?? "").slice(0, 10)} onChange={(e) => onChange({ washDate: e.target.value })} />
-          </label>
-        ) : null}
-      </div>
-      <div className="pet-block">
         <p className="pet-title">Home inspection</p>
         <ul className="inventory">
           {INSPECTION_ITEMS.map(([key, label]) => (
@@ -6638,10 +6783,6 @@ function LotExtras({
         <label className="wiring-field">
           <span>Notes</span>
           <textarea rows={4} value={values.inspectionNotes ?? ""} onChange={(e) => onChange({ inspectionNotes: e.target.value })} />
-        </label>
-        <label className="wiring-field">
-          <span>Cost</span>
-          <input value={values.inspectCost ?? ""} inputMode="decimal" onChange={(e) => onChange({ inspectCost: e.target.value })} />
         </label>
       </div>
       </>
@@ -6689,8 +6830,12 @@ function LotExtras({
               onChange={(e) => onChange({ rent: e.target.value, homeRent: rentGap(e.target.value, values.lotRent ?? "", petFee(values.dogs, values.cats)) })}
             />
           </label>
-          <div className="late-dates">
+          <label>
             <span>Late rent</span>
+            <button type="button" className="late-rent-btn" onClick={() => onChange({ lateRent: joinLate([...lateDates(values.lateRent), new Date().toISOString().slice(0, 10)]) })}>Late rent</button>
+          </label>
+        </div>
+        <div className="late-dates">
             {lateDates(values.lateRent).map((date, index) => (
               <label key={index}>
                 <input
@@ -6705,9 +6850,8 @@ function LotExtras({
                 <button type="button" onClick={() => onChange({ lateRent: joinLate(lateDates(values.lateRent).filter((_, item) => item !== index)) })}>Remove</button>
               </label>
             ))}
-            <button type="button" onClick={() => onChange({ lateRent: joinLate([...lateDates(values.lateRent), new Date().toISOString().slice(0, 10)]) })}>Add late date</button>
             {(() => {
-              const fee = lateFee(values.rent, lateDates(values.lateRent));
+              const fee = lateFee(values.rent, lateDates(values.lateRent), new Date(), "");
               if (!fee.rows.length) return null;
               return (
                 <div className="late-fee">
@@ -6717,7 +6861,6 @@ function LotExtras({
                 </div>
               );
             })()}
-          </div>
         </div>
         <div className="pet-row">
           <label>
@@ -6740,25 +6883,7 @@ function LotExtras({
           <span>Pet fee · $15 each</span>
           <input value={String(petFee(values.dogs, values.cats))} readOnly />
         </label>
-        <div className="pet-row">
-          <label>
-            <span>08/2026 increase</span>
-            <input value={values.rentInc2026 ?? ""} onChange={(e) => onChange({ rentInc2026: e.target.value })} />
-          </label>
-          <label>
-            <span>08/2027</span>
-            <input value={values.rentInc2027 ?? ""} onChange={(e) => onChange({ rentInc2027: e.target.value })} />
-          </label>
-        </div>
-        {onRentRoll ? (
-          <button className="filter" type="button" onClick={onRentRoll}>
-            Rent increase
-          </button>
-        ) : null}
-        <label className="wiring-field">
-          <span>Bounced check</span>
-          <input value={values.bouncedCheck ?? ""} onChange={(e) => onChange({ bouncedCheck: e.target.value })} />
-        </label>
+        <BouncedCheck values={values} onChange={onChange} />
         <div className="pet-row">
           <label>
             <span>Move-in</span>
@@ -6767,6 +6892,7 @@ function LotExtras({
           <label>
             <span>Lease end</span>
             <input type="date" value={values.leaseEnd ?? ""} onChange={(e) => onChange({ leaseEnd: e.target.value })} />
+            {values.leaseEnd ? <span>{(() => { const left = Math.round((new Date(`${values.leaseEnd}T00:00:00`).getTime() - Date.now()) / 86400000); return left < 0 ? `Ended ${Math.abs(left)} days ago` : `${left} day${left === 1 ? "" : "s"} left`; })()}</span> : null}
           </label>
         </div>
         <label className="wiring-field">
@@ -6790,33 +6916,7 @@ function LotExtras({
         ) : null}
       </div>
       <PreviousTenants values={values} onChange={onChange} />
-      <Fold title="Notice">
-        <label className="wiring-field">
-          <span>Date</span>
-          <input type="date" value={values.noticeDate ?? ""} onChange={(e) => onChange({ noticeDate: e.target.value })} />
-        </label>
-        <label className="wiring-field">
-          <span>Note</span>
-          <textarea rows={3} value={values.noticeNote ?? ""} onChange={(e) => onChange({ noticeNote: e.target.value })} />
-        </label>
-        <label className="wiring-field">
-          <span>Type</span>
-          <select className="mow-select" value={noticeKind} onChange={(e) => setNoticeKind(e.target.value as NoticeKind)}>
-            {NOTICE_KINDS.map(([id, label]) => (
-              <option key={id} value={id}>{label}</option>
-            ))}
-          </select>
-        </label>
-        <div className="notice-actions">
-          <button className="filter" type="button" onClick={() => printNotice(values, noticeKind)}>
-            Print notice
-          </button>
-          <button className="filter" type="button" onClick={() => setNoticeOpen(true)}>
-            Upload notice
-          </button>
-        </div>
-        {noticeForms[noticeKind]?.name ? <p className="qb-note">{noticeTitle}: {noticeForms[noticeKind]?.name}</p> : <p className="qb-note">No {noticeTitle.toLowerCase()} uploaded yet.</p>}
-      </Fold>
+
       </>
       ) : null}
       {part === "personal" ? (
@@ -6834,6 +6934,7 @@ function LotExtras({
       </Fold>
       ) : null}
       {part === "rent" ? (
+      <>
       <Fold title="Eviction">
         <label className="wiring-field">
           <span>Court date</span>
@@ -6844,6 +6945,54 @@ function LotExtras({
           <textarea rows={3} value={values.courtNote ?? ""} onChange={(e) => onChange({ courtNote: e.target.value })} />
         </label>
       </Fold>
+      <Fold title="Rent increase">
+        <label className="wiring-field">
+          <span>Rent increase</span>
+          <select
+            className="mow-select"
+            value={values.rentInc2027?.trim() ? "2027" : "2026"}
+            onChange={(e) => {
+              if (e.target.value === "2026") onChange({ rentInc2026: values.rentInc2026?.trim() || "10" });
+              else onChange({ rentInc2027: values.rentInc2027?.trim() || "10", lotRent: String(540 + Number(values.rentInc2027?.trim() || "10")) });
+            }}
+          >
+            <option value="2026">08/2026 · ${values.rentInc2026?.trim() || (values.status === "Empty" ? "0" : "10")}</option>
+            <option value="2027">08/2027 · ${values.rentInc2027?.trim() || "0"} · adds to lot rent</option>
+          </select>
+        </label>
+        {values.rentInc2027?.trim() ? (
+          <label className="wiring-field">
+            <span>08/2027 amount</span>
+            <input
+              value={values.rentInc2027}
+              onChange={(e) => {
+                const amount = e.target.value;
+                onChange({ rentInc2027: amount, lotRent: String(540 + (Number(amount.replace(/[^\d.]/g, "")) || 0)) });
+              }}
+            />
+          </label>
+        ) : null}
+        {(values.rentHistory ?? []).length ? (
+          <div className="late-fee">
+            <p className="pet-title">Rent increase history</p>
+            {values.rentHistory?.map((item, index) => <p key={index}>{item.when} · {item.year} · ${item.amount}</p>)}
+          </div>
+        ) : values.rentInc2026?.trim() ? (
+          <div className="late-fee">
+            <p className="pet-title">Rent increase history</p>
+            <p>08/2026 · ${values.rentInc2026.trim()}</p>
+          </div>
+        ) : null}
+        {onRentRoll ? (
+          <button className="filter" type="button" onClick={onRentRoll}>
+            Rent increase
+          </button>
+        ) : null}
+        <button className="filter" type="button" onClick={() => printIncreaseLetter(values)}>
+          Rent increase letter
+        </button>
+      </Fold>
+      </>
       ) : null}
       {part === "empty" && values.status === "Empty" ? (
       <div className="pet-block">
@@ -6863,17 +7012,6 @@ function LotExtras({
       {part === "maintenance" ? (
       <div className="pet-block">
         <p className="pet-title">Maintenance log</p>
-        <button
-          className="filter"
-          type="button"
-          onClick={() =>
-            onChange({
-              maintLog: [{ id: String(Date.now()), date: dayStamp(), note: "", done: "" }, ...(values.maintLog ?? [])],
-            })
-          }
-        >
-          Add job
-        </button>
         <ul className="maint-log">
           {sortedJobs(values.maintLog).map((job) => (
             <li key={job.id}>
@@ -6962,6 +7100,40 @@ function LotExtras({
           </ul>
         </div>
       </div>
+      </>
+      ) : null}
+      {part === "notice" ? (
+      <>
+      <Fold title="Notice">
+        <label className="wiring-field">
+          <span>Date</span>
+          <input type="date" value={values.noticeDate ?? ""} onChange={(e) => onChange({ noticeDate: e.target.value })} />
+        </label>
+        <label className="wiring-field">
+          <span>Note</span>
+          <textarea rows={3} value={values.noticeNote ?? ""} onChange={(e) => onChange({ noticeNote: e.target.value })} />
+        </label>
+        <label className="wiring-field">
+          <span>Type</span>
+          <select className="mow-select" value={noticeKind} onChange={(e) => setNoticeKind(e.target.value as NoticeKind)}>
+            {NOTICE_KINDS.map(([id, label]) => (
+              <option key={id} value={id}>{label}</option>
+            ))}
+          </select>
+        </label>
+        <div className="notice-actions">
+          <button className="filter" type="button" onClick={() => printNotice(values, noticeKind)}>
+            Print notice
+          </button>
+          <button className="filter" type="button" onClick={() => onChange({ notices: [{ at: new Date().toISOString(), kind: NOTICE_KINDS.find((item) => item[0] === noticeKind)?.[1] || "Notice", note: values.noticeNote ?? "" }, ...(values.notices ?? [])] })}>
+            Log notice
+          </button>
+          <button className="filter" type="button" onClick={() => setNoticeOpen(true)}>
+            Upload notice
+          </button>
+        </div>
+        {noticeForms[noticeKind]?.name ? <p className="qb-note">{noticeTitle}: {noticeForms[noticeKind]?.name}</p> : <p className="qb-note">No {noticeTitle.toLowerCase()} uploaded yet.</p>}
+      </Fold>
       {noticeOpen ? (
         <div className="notice-pop" role="presentation" onClick={() => setNoticeOpen(false)}>
           <div className="notice-card" role="dialog" aria-label="Upload notice" onClick={(e) => e.stopPropagation()}>
@@ -7012,6 +7184,54 @@ function LotExtras({
       </>
       ) : null}
     </>
+  );
+}
+
+
+function addMonths(date: string, months: number) {
+  const [y, m, d] = date.split("-").map(Number);
+  const next = new Date(y, m - 1 + months, d);
+  return next.toISOString().slice(0, 10);
+}
+
+function BouncedCheck({ values, onChange }: { values: Lot; onChange: (next: Partial<Lot>) => void }) {
+  const [open, setOpen] = useState(false);
+  const [amount, setAmount] = useState(values.bouncedAmount ?? "");
+  const [date, setDate] = useState(values.bouncedDate ?? new Date().toISOString().slice(0, 10));
+  const [number, setNumber] = useState(values.bouncedNumber ?? "");
+  const until = values.bouncedUntil ?? "";
+  const left = until ? Math.round((new Date(`${until}T00:00:00`).getTime() - Date.now()) / 86400000) : null;
+  const blocked = left != null && left >= 0;
+  return (
+    <div className="late-dates">
+      <button className="filter" type="button" onClick={() => setOpen(true)}>Bounced check</button>
+      {blocked ? <p>No personal checks until {until} · {left} day{left === 1 ? "" : "s"} left</p> : until ? <p>Personal checks allowed again as of {until}.</p> : null}
+      {values.bouncedCheck ? <p>{values.bouncedCheck}</p> : null}
+      {open ? (
+        <div className="notice-pop" role="presentation" onClick={() => setOpen(false)}>
+          <div className="notice-card" role="dialog" aria-label="Bounced check" onClick={(e) => e.stopPropagation()}>
+            <p className="pet-title">Bounced check</p>
+            <label className="wiring-field"><span>Amount</span><input value={amount} onChange={(e) => setAmount(e.target.value)} /></label>
+            <label className="wiring-field"><span>Date</span><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+            <label className="wiring-field"><span>Check number</span><input value={number} onChange={(e) => setNumber(e.target.value)} /></label>
+            <div className="notice-actions">
+              <button className="filter" type="button" onClick={() => {
+                const ends = /^\d{4}-\d{2}-\d{2}$/.test(date) ? addMonths(date, 12) : "";
+                onChange({
+                  bouncedAmount: amount,
+                  bouncedDate: date,
+                  bouncedNumber: number,
+                  bouncedUntil: ends,
+                  bouncedCheck: [amount && `$${amount}`, date, number && `#${number}`].filter(Boolean).join(" · "),
+                });
+                setOpen(false);
+              }}>Start 12 months</button>
+              <button className="filter" type="button" onClick={() => setOpen(false)}>Close</button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }
 

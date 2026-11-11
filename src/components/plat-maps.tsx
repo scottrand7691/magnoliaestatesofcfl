@@ -1,5 +1,16 @@
 import { memo, type CSSProperties } from "react";
-import { displayName, matches, matchesFilter, type Lot, type LotFilter } from "@/data/lots";
+import { displayName, isRenterLot, matches, matchesFilter, type Lot, type LotFilter } from "@/data/lots";
+
+
+function needsWash(lot: { pressureWash?: string; washDate?: string }) {
+  if (lot.pressureWash === "Needs") return true;
+  const date = lot.washDate?.slice(0, 10) ?? "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const then = new Date(`${date}T00:00:00`);
+  const due = new Date(then);
+  due.setMonth(due.getMonth() + 6);
+  return due.getTime() <= Date.now();
+}
 
 export type SheetId = 1 | 2 | 3;
 
@@ -260,6 +271,36 @@ const SHEETS: Record<SheetId, Sheet> = { 1: sheet1(), 2: sheet2(), 3: sheet3() }
 function lastOnly(part: string) {
   const comma = part.indexOf(",");
   return (comma >= 0 ? part.slice(0, comma) : part).trim();
+}
+
+
+
+function leaseSoon(date?: string) {
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const days = Math.round((new Date(`${date}T00:00:00`).getTime() - Date.now()) / 86400000);
+  return days <= 30;
+}
+
+function depositUrgent(lot: Lot) {
+  return (lot.history ?? []).some((stay) => {
+    if (!stay.depositDue || stay.depositChoice === "Return" || stay.depositChoice === "Keep") return false;
+    const left = Math.round((new Date(`${stay.depositDue}T00:00:00`).getTime() - Date.now()) / 86400000);
+    return left <= 3;
+  });
+}
+
+function vacantDays(since?: string) {
+  if (!since || !/^\d{4}-\d{2}-\d{2}$/.test(since)) return 0;
+  return Math.max(0, Math.round((Date.now() - new Date(`${since}T00:00:00`).getTime()) / 86400000));
+}
+
+function vacantLimit() {
+  try {
+    const raw = Number(localStorage.getItem("magnolia-vacant-days"));
+    return raw > 0 ? raw : 30;
+  } catch {
+    return 30;
+  }
 }
 
 function mapNameLines(lot: Lot): string[] {
@@ -671,7 +712,7 @@ function CatMark({ x, y, s }: { x: number; y: number; s: number }) {
   );
 }
 
-function SprayMark({ x, y, s }: { x: number; y: number; s: number }) {
+export function SprayMark({ x, y, s }: { x: number; y: number; s: number }) {
   return (
     <g transform={`translate(${x} ${y}) scale(${s / 16}) translate(16 0) scale(-1 1)`} fill="#0b4db5" stroke="#0b4db5" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" pointerEvents="none">
       <path d="M0.6 6.4 H4.8 L5.8 4.8 H7.6 L9.4 6.6 V9.4 L7.6 11.2 H5.8 L4.8 9.6 H0.6 Z" />
@@ -682,7 +723,7 @@ function SprayMark({ x, y, s }: { x: number; y: number; s: number }) {
   );
 }
 
-function KeyMark({ x, y, s }: { x: number; y: number; s: number }) {
+export function KeyMark({ x, y, s }: { x: number; y: number; s: number }) {
   return (
     <g transform={`translate(${x} ${y}) scale(${s / 16})`} fill="none" stroke="#000" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" pointerEvents="none">
       <circle cx="4.6" cy="6.2" r="3.1" />
@@ -690,7 +731,7 @@ function KeyMark({ x, y, s }: { x: number; y: number; s: number }) {
     </g>
   );
 }
-function PersonMark({ x, y, s, fill }: { x: number; y: number; s: number; fill: string }) {
+export function PersonMark({ x, y, s, fill }: { x: number; y: number; s: number; fill: string }) {
   const warn = fill !== "#1c1916";
   return (
     <g transform={`translate(${x} ${y}) scale(${s / 16})`} fill={fill} stroke={warn ? "#fff" : "none"} strokeWidth={warn ? 1.15 : 0} pointerEvents="none">
@@ -852,19 +893,35 @@ const LotBox = memo(function LotBox({
   const maint = lot.maintenance?.trim() ?? "";
   const isLeak = /^leak$/i.test(maint);
   const needsRoof = lot.roofReplace === "Yes";
+  const halves = [
+    !heat && !lot.rentPaid && lot.lateRent?.trim() ? "#ff5a00" : "",
+    !heat && lot.status === "Eviction" ? "#e10600" : "",
+    !heat && isLeak ? "#2f7bff" : "",
+    !heat && maint && !isLeak ? "#f0c400" : "",
+    !heat && needsRoof ? "#2f6bff" : "",
+    !heat && lot.status === "Empty" && vacantDays(lot.emptySince) >= vacantLimit() ? "#ff9f1c" : "",
+    !heat && leaseSoon(lot.leaseEnd) ? "#b0cdf5" : "",
+    !heat && depositUrgent(lot) ? "#f5aaaa" : "",
+  ].filter(Boolean);
+  const split = halves.length >= 2;
   const cls = [
     "lot",
     heat ? "heat" : "",
     !heat && lot.status === "Occupied" ? "occupied" : "",
+    !heat && lot.status === "Occupied" && isRenterLot(lot) ? "renter" : "",
     !heat && lot.status === "Empty" ? "empty" : "",
+    !heat && lot.status === "Empty" && vacantDays(lot.emptySince) >= vacantLimit() ? "vacant" : "",
+    !heat && leaseSoon(lot.leaseEnd) ? "lease" : "",
+    !heat && depositUrgent(lot) ? "deposit" : "",
     !heat && lot.status === "Open" ? "open" : "",
     !heat && lot.status === "Eviction" ? "eviction" : "",
     !heat && lot.issues ? "notes" : "",
-    !heat && lot.lateRent?.trim() ? "late" : "",
+    !heat && !lot.rentPaid && lot.lateRent?.trim() ? "late" : "",
     !heat && maint && !isLeak ? "maint" : "",
     !heat && isLeak ? "leak" : "",
     !heat && needsRoof ? "roof" : "",
     dim ? "dim" : "",
+    split ? "split" : "",
     selected ? "selected" : "",
   ]
     .filter(Boolean)
@@ -907,6 +964,18 @@ const LotBox = memo(function LotBox({
       ) : (
         <rect x={box.x} y={box.y} width={box.w} height={box.h} pointerEvents="fill" data-lot-id={lot.id} />
       )}
+      {split ? (
+        <g pointerEvents="none" clipPath={`url(#clip-${lot.id.replace(/[^a-z0-9]/gi, "")})`}>
+          <defs>
+            <clipPath id={`clip-${lot.id.replace(/[^a-z0-9]/gi, "")}`}>
+              {box.points ? <polygon points={box.points} /> : <rect x={box.x} y={box.y} width={box.w} height={box.h} />}
+            </clipPath>
+          </defs>
+          {halves.map((color, index) => (
+            <rect key={color} className="split-half" x={box.x + (box.w / halves.length) * index} y={box.y} width={box.w / halves.length} height={box.h} style={{ "--half": color } as CSSProperties} />
+          ))}
+        </g>
+      ) : null}
       {marked ? (
         <rect data-lot-id={lot.id} x={noteX} y={noteY} width={note} height={note} rx={1} fill="#ffe56a" stroke="#1c1916" strokeWidth={1} transform={`rotate(-8 ${noteX + note / 2} ${noteY + note / 2})`} />
       ) : null}
@@ -1012,7 +1081,7 @@ const LotBox = memo(function LotBox({
           s={Math.min(fsLot * 0.85, box.h * 0.34)}
         />
       ) : null}
-      {symbols && !heat && lot.pressureWash === "Needs" ? (
+      {symbols && !heat && needsWash(lot) ? (
         <SprayMark
           x={box.x + box.w - 3 - Math.min(fsLot * 0.85, box.h * 0.34)}
           y={

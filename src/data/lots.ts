@@ -21,6 +21,17 @@ export function isNoOwe(value?: string) {
   return v === "" || v === "no" || v === "no-owe";
 }
 
+
+export function needsWash(lot: { pressureWash?: string; washDate?: string }) {
+  if (lot.pressureWash === "Needs") return true;
+  const date = lot.washDate?.slice(0, 10) ?? "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const then = new Date(`${date}T00:00:00`);
+  const due = new Date(then);
+  due.setMonth(due.getMonth() + 6);
+  return due.getTime() <= Date.now();
+}
+
 export function isRenterLot(lot: { renter?: string }) {
   const role = lot.renter?.trim().toLowerCase() ?? "";
   return role.includes("renter") || role.includes("rent-to-own") || role.includes("rent to own");
@@ -213,6 +224,10 @@ export type Stay = {
   rentDue?: string;
   lateRent?: string;
   bouncedCheck?: string;
+  bouncedAmount?: string;
+  bouncedDate?: string;
+  bouncedNumber?: string;
+  bouncedUntil?: string;
   leaseEnd?: string;
   guest?: string;
   guests?: Guest[];
@@ -241,6 +256,7 @@ export type MaintJob = {
   date: string;
   note: string;
   done: string;
+  photo?: string;
 };
 
 export function moveOutLot(lot: Lot): Lot {
@@ -303,6 +319,8 @@ export function moveOutLot(lot: Lot): Lot {
     vehicle: "",
     lateRent: "",
     bouncedCheck: "",
+    rentPaid: "",
+    emptySince: moved,
     dogs: "",
     cats: "",
     leaseEnd: "",
@@ -445,6 +463,7 @@ export type Lot = {
   homeRent?: string;
   rentInc2026?: string;
   rentInc2027?: string;
+  rentHistory?: { when: string; year: string; amount: string }[];
   moveIn?: string;
   rentDue?: string;
   deposit?: string;
@@ -512,6 +531,10 @@ export type Lot = {
   maintLog?: MaintJob[];
   residentRequest?: ResidentRequest | null;
   managerRequest?: { at: string; by?: string; patch: Partial<Lot> } | null;
+  changeLog?: { at: string; by?: string; action: "approved" | "denied"; summary: string }[];
+  notices?: { at: string; kind: string; note?: string }[];
+  rentPaid?: string;
+  emptySince?: string;
   residentPass?: string;
   social4?: string;
 };
