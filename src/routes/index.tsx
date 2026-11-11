@@ -110,12 +110,40 @@ function landlordPassword() {
 }
 
 function formatPhone(value: string) {
-  const trimmed = value.trim();
-  if (!trimmed) return "";
-  const digits = trimmed.replace(/\D/g, "");
-  const core = digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
-  if (core.length !== 10) return trimmed;
-  return `${core.slice(0, 3)}-${core.slice(3, 6)}-${core.slice(6)}`;
+  let digits = value.replace(/\D/g, "");
+  if (digits.length === 11 && digits.startsWith("1")) digits = digits.slice(1);
+  digits = digits.slice(0, 10);
+  if (!digits) return "";
+  if (digits.length < 4) return digits;
+  if (digits.length < 7) return `${digits.slice(0, 3)}-${digits.slice(3)}`;
+  return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
+}
+
+
+function lateDates(value?: string) {
+  return (value ?? "").split(/[,\n]/).map((item) => item.trim()).filter(Boolean);
+}
+
+
+function lateFee(rent: string, dates: string[], today = new Date()) {
+  const base = Number(String(rent).replace(/[$,\s]/g, "")) || 0;
+  const percent = Math.round(base * 0.1 * 100) / 100;
+  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const rows = dates.filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date)).map((date) => {
+    const due = new Date(`${date}T00:00:00`);
+    const days = Math.max(0, Math.round((start.getTime() - due.getTime()) / 86400000));
+    const daily = days * 5;
+    return { date, days, daily, total: percent + daily };
+  });
+  return { base, percent, rows, total: rows.reduce((sum, row) => sum + row.total, 0) };
+}
+
+function joinLate(dates: string[]) {
+  return dates.map((item) => item.trim()).filter(Boolean).join(", ");
+}
+
+function phoneValid(value: string) {
+  return value.replace(/\D/g, "").length === 10 || value.replace(/\D/g, "").length === 0;
 }
 
 function residentPassword(lot: Lot) {
@@ -305,11 +333,8 @@ async function pushMaster(lots: Lot[], changedIds?: string[], replace = false) {
   }
 }
 
-function queueMaster(lots: Lot[]) {
+function queueMaster(_lots: Lot[]) {
   window.clearTimeout(masterTimer);
-  masterTimer = window.setTimeout(() => {
-    void pushMaster(lots);
-  }, 400);
 }
 
 function loadLots(): Lot[] {
@@ -2485,75 +2510,6 @@ function Home() {
   lotsRef.current = lots;
   const skipSync = useRef(true);
 
-  useEffect(() => {
-    if (!hydrated || !masterReady.current) return;
-    if (skipSync.current) {
-      skipSync.current = false;
-      return;
-    }
-    const id = window.setTimeout(() => {
-      rememberLots(lotsRef.current);
-      queueMaster(lotsRef.current);
-    }, 300);
-    return () => window.clearTimeout(id);
-  }, [lots, hydrated]);
-
-  useEffect(() => {
-    if (!hydrated || !masterReady.current) return;
-    const pull = async () => {
-      if (Date.now() < holdSyncUntil) return;
-      if (sessionChanged.size) {
-        const kept = new Map(lotsRef.current.filter((lot) => sessionChanged.has(lot.id)).map((lot) => [lot.id, lot]));
-        await pushMaster(lotsRef.current);
-        try {
-          const master = await readRegister();
-          if (!master?.lots?.length) return;
-          const next = (master.lots as Lot[]).map((lot) => kept.get(lot.id) ?? withEmptyMow(lot));
-          rememberLots(next, master.saved);
-          skipSync.current = true;
-          setLots(next);
-          reportSync("synced");
-        } catch {
-          /* the edit is still on this device */
-        }
-        return;
-      }
-      let localAt = "";
-      try {
-        localAt = localStorage.getItem(STORAGE_AT) ?? "";
-      } catch {
-        localAt = "";
-      }
-      try {
-        const master = await readRegister();
-        if (!master?.lots?.length || !master.saved) return;
-        if (localAt && master.saved <= localAt && localStorage.getItem(DIRTY_KEY) === "1") return;
-        if (master.store) restoreStore(master.store);
-        const next = (master.lots as Lot[]).map((lot) => withEmptyMow(lot));
-        rememberLots(next, master.saved);
-        skipSync.current = true;
-        setLots(next);
-        reportSync("synced");
-      } catch {
-        /* keep the copy already on screen */
-      }
-    };
-    const beat = window.setInterval(() => {
-      void pull();
-    }, 8000);
-    const onFocus = () => {
-      void pull();
-    };
-    window.addEventListener("focus", onFocus);
-    window.addEventListener("online", onFocus);
-    window.addEventListener("pagehide", onFocus);
-    return () => {
-      window.clearInterval(beat);
-      window.removeEventListener("focus", onFocus);
-      window.removeEventListener("online", onFocus);
-      window.removeEventListener("pagehide", onFocus);
-    };
-  }, [hydrated]);
 
   useEffect(() => {
     const listen = (state: SyncState) => setSyncState(state);
@@ -2583,42 +2539,12 @@ function Home() {
   }
 
 
-  useEffect(() => {
-    if (!hydrated || !showMoney) return;
-    let cancel = false;
-    const look = async () => {
-      if (sessionChanged.size) return;
-      const shared = await sharedBook();
-      if (cancel || !shared?.lots?.length) return;
-      const incoming = (shared.lots as Lot[]).filter((lot) => (lot.managerRequest?.patch && Object.keys(lot.managerRequest.patch).length) || lot.residentRequest);
-      if (!incoming.length) return;
-      setLots((prev) => {
-        const byId = new Map(incoming.map((lot) => [lot.id, lot]));
-        const next = prev.map((lot) => {
-          const ask = byId.get(lot.id);
-          if (!ask) return lot;
-          const sameManager = JSON.stringify(lot.managerRequest ?? null) === JSON.stringify(ask.managerRequest ?? null);
-          const sameResident = JSON.stringify(lot.residentRequest ?? null) === JSON.stringify(ask.residentRequest ?? null);
-          if (sameManager && sameResident) return lot;
-          return withEmptyMow({ ...lot, managerRequest: ask.managerRequest ?? lot.managerRequest, residentRequest: ask.residentRequest ?? lot.residentRequest });
-        });
-        lotsRef.current = next;
-        return next;
-      });
-    };
-    void look();
-    const beat = window.setInterval(() => { void look(); }, 5000);
-    return () => {
-      cancel = true;
-      window.clearInterval(beat);
-    };
-  }, [hydrated, showMoney]);
 
   function saveNow() {
     setDataOpen(false);
     reportSync("saving");
     void pushMaster(lotsRef.current, lotsRef.current.map((lot) => lot.id), true).then((ok) => {
-      setQbNote(ok ? "Saved. Your changes are on the shared register." : "Saved on this device. The shared register is not reachable.");
+      setQbNote(ok ? "Saved the hard copy." : "The hard copy was not written. Sync on the other computer will not see this.");
     });
   }
 
@@ -2626,14 +2552,10 @@ function Home() {
     setDataOpen(false);
     reportSync("saving");
     void (async () => {
-      const shared = await sharedBook();
-      let server: RegisterBook | null = null;
-      try { server = (await readMaster()) as RegisterBook | null; } catch { server = null; }
-      const published = await publishedBook();
-      const master = newerRegister(shared, newerRegister(server, published));
+      const master = await sharedBook();
       if (!master?.lots?.length) {
         reportSync("offline");
-        setQbNote("Could not pull the newest register.");
+        setQbNote("Could not pull the hard copy.");
         return;
       }
       if (master.store) restoreStore(master.store);
@@ -4790,7 +4712,7 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
     );
   }
   if (resident) return <ResidentLot lot={lot} onSave={onSave} />;
-  const current = lot;
+  const current = lot.managerRequest?.patch ? { ...lot, ...lot.managerRequest.patch, id: lot.id } : lot;
   const mates = neighbors(lots, current);
   const phoneDigits = current.phone.replace(/[^\d+]/g, "");
   const rentMark = Boolean(current.lateRent?.trim() || current.bouncedCheck?.trim());
@@ -4859,7 +4781,7 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
         <label className="phone-field">
           <span>Phone</span>
           <span className="phone-line">
-            <input value={formatPhone(lot.phone)} onChange={(e) => save({ phone: formatPhone(e.target.value) })} />
+            <input value={formatPhone(current.phone)} inputMode="tel" maxLength={12} placeholder="Phone" aria-invalid={Boolean(current.phone) && !phoneValid(current.phone)} onChange={(e) => save({ phone: formatPhone(e.target.value) })} />
             {phoneDigits ? <a href={`tel:${phoneDigits}`}>Call</a> : null}
           </span>
         </label>
@@ -6661,10 +6583,35 @@ function LotExtras({
               onChange={(e) => onChange({ rent: e.target.value, homeRent: rentGap(e.target.value, values.lotRent ?? "", petFee(values.dogs, values.cats)) })}
             />
           </label>
-          <label>
+          <div className="late-dates">
             <span>Late rent</span>
-            <input value={values.lateRent} onChange={(e) => onChange({ lateRent: e.target.value })} />
-          </label>
+            {lateDates(values.lateRent).map((date, index) => (
+              <label key={index}>
+                <input
+                  type={/^\d{4}-\d{2}-\d{2}$/.test(date) || !date ? "date" : "text"}
+                  value={date}
+                  onChange={(e) => {
+                    const next = lateDates(values.lateRent);
+                    next[index] = e.target.value;
+                    onChange({ lateRent: joinLate(next) });
+                  }}
+                />
+                <button type="button" onClick={() => onChange({ lateRent: joinLate(lateDates(values.lateRent).filter((_, item) => item !== index)) })}>Remove</button>
+              </label>
+            ))}
+            <button type="button" onClick={() => onChange({ lateRent: joinLate([...lateDates(values.lateRent), new Date().toISOString().slice(0, 10)]) })}>Add late date</button>
+            {(() => {
+              const fee = lateFee(values.rent, lateDates(values.lateRent));
+              if (!fee.rows.length) return null;
+              return (
+                <div className="late-fee">
+                  <p>10% of ${fee.base.toFixed(2)} = ${fee.percent.toFixed(2)} each instance, plus $5 a day.</p>
+                  {fee.rows.map((row) => <p key={row.date}>{row.date}: {row.days} day{row.days === 1 ? "" : "s"} · ${row.total.toFixed(2)}</p>)}
+                  <p><b>Total late fee ${fee.total.toFixed(2)}</b></p>
+                </div>
+              );
+            })()}
+          </div>
         </div>
         <div className="pet-row">
           <label>

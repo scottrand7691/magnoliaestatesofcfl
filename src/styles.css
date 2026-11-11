@@ -4942,3 +4942,13 @@ html[data-theme="dark"] body,
 }
 .change-card h3, .change-card p { margin: 0; }
 .change-card .plant-row { margin-top: 8px; }
+
+.phone-field input[aria-invalid="true"] { outline: 2px solid #d9480f; }
+
+.late-dates { display: grid; gap: 6px; }
+.late-dates label { display: flex; gap: 6px; align-items: center; }
+.late-dates input { flex: 1; }
+.late-dates button { border: 1px solid var(--color-line); background: transparent; border-radius: 8px; padding: 4px 8px; }
+
+.late-fee { display: grid; gap: 2px; padding: 8px; border-radius: 8px; background: #fff4e5; }
+.late-fee p { margin: 0; }

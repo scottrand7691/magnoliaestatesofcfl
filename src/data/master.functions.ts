@@ -86,18 +86,31 @@ async function readSharedBook(): Promise<MasterBook | null> {
 const SHARED_REPO = "scottrand7691/mag-estates-master-app";
 const SHARED_PATH = "magnolia-register.json";
 
+async function githubToken() {
+  const env = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
+  if (env) return env;
+  const { execFile } = await import("node:child_process");
+  return await new Promise<string>((resolve, reject) => {
+    execFile("gh", ["auth", "token"], { timeout: 8000 }, (err, stdout) => {
+      if (err) reject(err);
+      else resolve(String(stdout).trim());
+    });
+  });
+}
+
 async function publishToGithub(book: MasterBook) {
-  const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
-  if (!token) return;
+  const token = await githubToken();
+  if (!token) throw new Error("No token for the hard copy");
   const headers = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "Content-Type": "application/json", "User-Agent": "magnolia-estates" };
   const current = await fetch(`https://api.github.com/repos/${SHARED_REPO}/contents/${SHARED_PATH}`, { headers });
   const sha = current.ok ? ((await current.json()) as { sha?: string }).sha : undefined;
   const body = JSON.stringify({ saved: book.saved, lots: book.lots, bills: book.bills, mowings: book.mowings, board: book.board, store: book.store });
-  await fetch(`https://api.github.com/repos/${SHARED_REPO}/contents/${SHARED_PATH}`, {
+  const put = await fetch(`https://api.github.com/repos/${SHARED_REPO}/contents/${SHARED_PATH}`, {
     method: "PUT",
     headers,
     body: JSON.stringify({ message: "Update shared Magnolia register", content: Buffer.from(body).toString("base64"), sha }),
   });
+  if (!put.ok) throw new Error(`Hard copy was not written (${put.status})`);
 }
 
 async function writeSharedBook(book: MasterBook) {
@@ -214,8 +227,8 @@ export const writeMaster = createServerFn({ method: "POST" })
       await archiveBook(data);
       const book = { saved: data.saved, lots: data.lots, bills: data.bills, mowings: data.mowings, board: data.board, store: data.store };
       await writeSharedBook(book);
-      try { await publishToGithub(book); } catch { /* the office copy is saved even if the shared file is busy */ }
-      return { ok: true as const, count: data.lots.length };
+      await publishToGithub(book);
+      return { ok: true as const, count: data.lots.length, shared: true as const };
     }
     const current = await readSharedBook();
     if (current && Array.isArray(current.lots)) {
