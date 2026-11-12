@@ -5462,24 +5462,24 @@ function LotPanel({ lot, lots, onSave, onCommit, onOpen, onRentRoll, onAlert, fo
             </span>
             <label className="head-lot">
               <span>Lot</span>
-              <input value={safe(lot.lot)} onChange={(e) => save({ lot: e.target.value })} />
+              <input value={safe(current.lot)} onChange={(e) => save({ lot: e.target.value })} />
             </label>
           </div>
           <div className="head-lines">
-            <input className="address-num" value={safe(lot.address)} onChange={(e) => save({ address: e.target.value })} />
-            <input className="street-name" value={safe(lot.street)} onChange={(e) => save({ street: e.target.value })} />
+            <input className="address-num" value={safe(current.address)} onChange={(e) => save({ address: e.target.value })} />
+            <input className="street-name" value={safe(current.street)} onChange={(e) => save({ street: e.target.value })} />
           </div>
         </div>
         <label className="head-name">
           <span>Name {savedLot && savedLot === lot.id ? <em className="saved-mark">Saved</em> : null}</span>
-          <textarea rows={1} value={lot.name ?? ""} onChange={(e) => save({ name: e.target.value })} />
+          <textarea rows={1} value={current.name ?? ""} onChange={(e) => save({ name: e.target.value })} />
         </label>
         <div className="notes-and-names">
-          <label className={noteIsToday(lot.issues) ? "head-notes is-today" : "head-notes"}>
+          <label className={noteIsToday(current.issues) ? "head-notes is-today" : "head-notes"}>
             <span>Notes</span>
-            <textarea rows={3} value={lot.issues ?? ""} onChange={(e) => save({ issues: e.target.value })} />
+            <textarea rows={3} value={current.issues ?? ""} onChange={(e) => save({ issues: e.target.value })} />
           </label>
-          <NameSplit name={lot.name ?? ""} onChange={(name) => save({ name })} />
+          <NameSplit name={current.name ?? ""} onChange={(name) => save({ name })} />
         </div>
         <label className="phone-field">
           <span>Phone</span>
@@ -5493,7 +5493,7 @@ function LotPanel({ lot, lots, onSave, onCommit, onOpen, onRentRoll, onAlert, fo
           <span>Status</span>
           <span className={`status-dot status-${(lot.status ?? "occupied").toLowerCase()}`} aria-hidden="true" />
           <select
-            value={lot.status}
+            value={current.status}
             onChange={(e) => {
               const status = e.target.value as LotStatus;
               if (lot.status === "Occupied" && status === "Empty") {
@@ -5550,7 +5550,7 @@ function LotPanel({ lot, lots, onSave, onCommit, onOpen, onRentRoll, onAlert, fo
                 <span>Renter / owner</span>
                 <select
                   className="mow-select"
-                  value={["Renter", "Owner", "Rent-to-Own"].includes(lot.renter) ? lot.renter : ""}
+                  value={["Renter", "Owner", "Rent-to-Own"].includes(current.renter) ? current.renter : ""}
                   onChange={(e) => save({ renter: e.target.value })}
                 >
                   <option value="">—</option>
@@ -5561,7 +5561,7 @@ function LotPanel({ lot, lots, onSave, onCommit, onOpen, onRentRoll, onAlert, fo
               </label>
               <label>
                 <span>Key</span>
-                <input value={lot.key} onChange={(e) => save({ key: e.target.value })} />
+                <input value={current.key ?? ""} onChange={(e) => save({ key: e.target.value })} />
               </label>
             </div>
             <div className="pet-row">
@@ -5587,7 +5587,7 @@ function LotPanel({ lot, lots, onSave, onCommit, onOpen, onRentRoll, onAlert, fo
               </label>
               <label>
                 <span>Vehicle</span>
-                <input value={lot.vehicle} onChange={(e) => save({ vehicle: e.target.value })} />
+                <input value={current.vehicle ?? ""} onChange={(e) => save({ vehicle: e.target.value })} />
               </label>
             </div>
             {(lot.guests ?? []).length > 0 ? <GuestCards guests={lot.guests ?? []} onChange={(guests) => save({ guests })} /> : null}
@@ -5598,7 +5598,7 @@ function LotPanel({ lot, lots, onSave, onCommit, onOpen, onRentRoll, onAlert, fo
           <div className="pet-block">
             <label className="email-field">
               <span>Email</span>
-              <input value={lot.email} onChange={(e) => save({ email: e.target.value })} />
+              <input value={current.email ?? ""} onChange={(e) => save({ email: e.target.value })} />
             </label>
             <label className="wiring-field">
               <span>Resident password</span>
