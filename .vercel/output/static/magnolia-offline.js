@@ -1,23 +1,26 @@
-const CACHE = "magnolia-shell-v1";
+const CACHE = "magnolia-shell-v5";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches.keys().then((keys) => Promise.all(keys.map((key) => caches.delete(key)))).then(() => self.clients.claim()),
+  );
 });
 
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
-  if (req.cache === "no-store") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith("/_serverFn") || url.pathname.endsWith("/magnolia-register.json")) return;
+  const shell = req.mode === "navigate" || /\.(html|css|js)$/.test(url.pathname);
   event.respondWith((async () => {
     try {
-      const fresh = await fetch(req);
-      if (fresh.ok) {
+      const fresh = await fetch(new Request(req, { cache: "no-store" }));
+      if (fresh.ok && url.pathname.startsWith("/assets/") && !shell) {
         const cache = await caches.open(CACHE);
         cache.put(req, fresh.clone());
       }

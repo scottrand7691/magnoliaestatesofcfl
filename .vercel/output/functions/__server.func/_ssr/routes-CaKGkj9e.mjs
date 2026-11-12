@@ -2,7 +2,7 @@ import { o as __toESM } from "../_runtime.mjs";
 import { b as require_jsx_runtime, q as require_react } from "../_libs/@tanstack/react-router+[...].mjs";
 import { a as getServerFnById, i as TSS_SERVER_FUNCTION, r as createServerFn } from "./ssr.mjs";
 import { t as authMiddleware } from "./middleware-DZp-X1Qk.mjs";
-//#region node_modules/.nitro/vite/services/ssr/assets/routes-LNSzKWpY.js
+//#region node_modules/.nitro/vite/services/ssr/assets/routes-CaKGkj9e.js
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
 function isRenterLot(lot) {
@@ -153,7 +153,7 @@ var HOME_INS_YES = /* @__PURE__ */ new Set([
 	"5565|michelle"
 ]);
 function wiringStreet(street) {
-	const name = street.toLowerCase();
+	const name = (street ?? "").toLowerCase();
 	if (name.includes("jaleen")) return "jaleen";
 	if (name.includes("denise")) return "denise";
 	if (name.includes("leon")) return "leon";
@@ -209,12 +209,12 @@ function withEmptyMow(lot) {
 		address: "5598",
 		wiring: next.wiring === "Yes" ? "" : next.wiring
 	};
-	if (next.id === "130.5" && (!next.address.trim() || next.street.toLowerCase().includes("block"))) next = {
+	if (next.id === "130.5" && (!(next.address ?? "").trim() || (next.street ?? "").toLowerCase().includes("block"))) next = {
 		...next,
 		address: "3729",
 		street: "Ermine St"
 	};
-	if (next.id === "109" && /leon/i.test(next.street)) next = {
+	if (next.id === "109" && /leon/i.test(next.street ?? "")) next = {
 		...next,
 		street: "Jaleen Ave"
 	};
@@ -273,12 +273,12 @@ function withEmptyMow(lot) {
 	return next;
 }
 function matchesFilter(lot, filter) {
-	const role = lot.renter.trim().toLowerCase();
+	const role = (lot.renter ?? "").trim().toLowerCase();
 	const rentToOwn = role.includes("rent-to-own") || role.includes("rent to own");
 	if (filter === "empty") return lot.status === "Empty";
 	if (filter === "occupied") return lot.status === "Occupied";
-	if (filter === "issues") return lot.issues.trim().length > 0;
-	if (filter === "renters") return isRenterLot(lot);
+	if (filter === "issues") return (lot.issues ?? "").trim().length > 0;
+	if (filter === "renters") return lot.status !== "Empty" && isRenterLot(lot);
 	if (filter === "owners") return lot.status === "Occupied" && !role.includes("renter") && !rentToOwn;
 	if (filter === "no-owe") return lot.noMow === "Owe" || lot.noMow === "Owe-Mow" || /^no-owe$/i.test(lot.noMow);
 	if (filter === "due") return dueState(lot.rentDue) === "due";
@@ -395,6 +395,8 @@ function moveOutLot(lot) {
 		vehicle: "",
 		lateRent: "",
 		bouncedCheck: "",
+		rentPaid: "",
+		emptySince: moved,
 		dogs: "",
 		cats: "",
 		leaseEnd: "",
@@ -461,6 +463,8 @@ function buildTodo(lots) {
 			if (insurance) add(insurance, insurance < today ? `Home insurance expired ${prettyDay(insurance)}` : insurance === today ? "Home insurance expires today" : `Home insurance expires ${prettyDay(insurance)}`);
 		}
 		if (lot.lateRent?.trim()) add(today, `Late rent: ${lot.lateRent.trim()}`);
+		const phoneMissing = (lot.status === "Occupied" || lot.status === "Eviction") && (lot.phone ?? "").replace(/\D/g, "").length < 10;
+		if (phoneMissing) add(today, "Missing phone number");
 		for (const stay of lot.history ?? []) {
 			const due = parseDay(stay.depositDue);
 			const reminder = depositReminder(stay);
@@ -480,7 +484,11 @@ function buildTodo(lots) {
 			address: [lot.address, lot.street].filter(Boolean).join(" "),
 			street: lot.street,
 			name: displayName(lot),
-			notes: [notes, stickyText].filter(Boolean).join(" · "),
+			notes: [
+				notes,
+				stickyText,
+				phoneMissing ? "Missing phone number" : ""
+			].filter(Boolean).join(" · "),
 			text: tasks.map((task) => task.text).join(" · "),
 			date: tasks[0]?.date ?? ""
 		});
@@ -1409,13 +1417,13 @@ var LOTS = [
 		lot: "40",
 		address: "5485",
 		street: "Jaleen Ave",
-		name: "Battaglia",
+		name: "Josefina, Luis",
 		issues: "",
 		status: "Occupied",
-		renter: "",
-		rent: "",
+		renter: "Renter",
+		rent: "540",
 		key: "",
-		phone: "",
+		phone: "4077817512",
 		email: "",
 		noMow: "",
 		lateRent: "",
@@ -3684,6 +3692,67 @@ function matches(l, query) {
 		...(l.otherDocs ?? []).map((doc) => doc.name)
 	].join(" ").toLowerCase().includes(q);
 }
+var createSsrRpc = (functionId) => {
+	const url = "/_serverFn/" + functionId;
+	const serverFnMeta = { id: functionId };
+	const fn = async (...args) => {
+		return (await getServerFnById(functionId, { origin: "server" }))(...args);
+	};
+	return Object.assign(fn, {
+		url,
+		serverFnMeta,
+		[TSS_SERVER_FUNCTION]: true
+	});
+};
+var listVersions = createServerFn({ method: "GET" }).handler(createSsrRpc("63b2278e80f850fb8a80f752dae9b14d45011a628e2335494e988a272f4c8a3d"));
+var restoreVersion = createServerFn({ method: "POST" }).validator((data) => {
+	const id = typeof data?.id === "string" ? data.id : "";
+	if (!/^magnolia-[\w-]+\.json$/.test(id)) throw new Error("Unknown version");
+	return { id };
+}).handler(createSsrRpc("e6440476118fcdacc74a3fe14b5285fa6e88db22cd0c8c49c06f9cf6d20d1c9a"));
+var readMaster = createServerFn({ method: "POST" }).handler(createSsrRpc("93f4e9998517322f949f4cdcf16a741c3e82df3147f942aeda823f14047ef63c"));
+var liveRegister = createServerFn({ method: "GET" }).handler(createSsrRpc("103749fd27fab981a6985417dcc78b84a1384aaa3835309c52db5b0b95b7e5a2"));
+var writeMaster = createServerFn({ method: "POST" }).validator((data) => {
+	if (!data || !Array.isArray(data.lots)) throw new Error("Master file needs a lot list");
+	const store = data.store && typeof data.store === "object" ? Object.fromEntries(Object.entries(data.store).filter((entry) => typeof entry[0] === "string" && typeof entry[1] === "string")) : void 0;
+	const role = typeof data.role === "string" ? data.role : "";
+	const actor = typeof data.actor === "string" ? data.actor : "";
+	const lotId = typeof data.lotId === "string" ? data.lotId : "";
+	return {
+		saved: typeof data.saved === "string" ? data.saved : (/* @__PURE__ */ new Date()).toISOString(),
+		lots: data.lots,
+		bills: Array.isArray(data.bills) ? data.bills : void 0,
+		mowings: Array.isArray(data.mowings) ? data.mowings : void 0,
+		board: Array.isArray(data.board) ? data.board : void 0,
+		store,
+		changedIds: Array.isArray(data.changedIds) ? data.changedIds.filter((id) => typeof id === "string") : void 0,
+		replace: data.replace === true,
+		role,
+		actor,
+		lotId
+	};
+}).handler(createSsrRpc("a69e9ce8decaba572e2a0b279bb6090ff0d09bec755a1b4e3629e0bc1600ddf1"));
+var saveBills = createServerFn({ method: "POST" }).validator((data) => {
+	if (!data || !Array.isArray(data.bills)) throw new Error("Bills need a list");
+	return { bills: data.bills };
+}).handler(createSsrRpc("8a5c096e51c7fa1603bcbebdffe4f71a0c7c825cc457d059b29c650e22041394"));
+var saveMowings = createServerFn({ method: "POST" }).validator((data) => {
+	if (!data || !Array.isArray(data.mowings)) throw new Error("Mowings need a list");
+	return { mowings: data.mowings };
+}).handler(createSsrRpc("af7d6386af86ff7e1e46913c237d29b24079d16eb53d52c4d5130cae25c217c0"));
+var saveBoard = createServerFn({ method: "POST" }).validator((data) => {
+	if (!data || !Array.isArray(data.board)) throw new Error("Board needs a list");
+	return { board: data.board };
+}).handler(createSsrRpc("d369c18cc29680223a2bc5a4ac5ceadfe62a988c086856d0301f283a1c882af7"));
+function needsWash$1(lot) {
+	if (lot.pressureWash === "Needs") return true;
+	const date = lot.washDate?.slice(0, 10) ?? "";
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+	const then = /* @__PURE__ */ new Date(`${date}T00:00:00`);
+	const due = new Date(then);
+	due.setMonth(due.getMonth() + 6);
+	return due.getTime() <= Date.now();
+}
 function row(ids, y, opts) {
 	const gap = opts.gap ?? 4;
 	const total = ids.length * opts.w + (ids.length - 1) * gap;
@@ -4078,16 +4147,41 @@ var SHEETS = {
 	2: sheet2(),
 	3: sheet3()
 };
+function lastOnly(part) {
+	const comma = part.indexOf(",");
+	return (comma >= 0 ? part.slice(0, comma) : part).trim();
+}
+function leaseSoon(date) {
+	if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+	return Math.round(((/* @__PURE__ */ new Date(`${date}T00:00:00`)).getTime() - Date.now()) / 864e5) <= 30;
+}
+function depositUrgent(lot) {
+	return (lot.history ?? []).some((stay) => {
+		if (!stay.depositDue || stay.depositChoice === "Return" || stay.depositChoice === "Keep") return false;
+		return Math.round(((/* @__PURE__ */ new Date(`${stay.depositDue}T00:00:00`)).getTime() - Date.now()) / 864e5) <= 3;
+	});
+}
+function vacantDays(since) {
+	if (!since || !/^\d{4}-\d{2}-\d{2}$/.test(since)) return 0;
+	return Math.max(0, Math.round((Date.now() - (/* @__PURE__ */ new Date(`${since}T00:00:00`)).getTime()) / 864e5));
+}
+function vacantLimit() {
+	try {
+		const raw = Number(localStorage.getItem("magnolia-vacant-days"));
+		return raw > 0 ? raw : 30;
+	} catch {
+		return 30;
+	}
+}
 function mapNameLines(lot) {
-	if (!lot.name.trim()) {
+	if (!(lot.name ?? "").trim()) {
 		if (lot.status === "Empty") return ["Empty"];
 		if (lot.status === "Open") return ["Open"];
 		return [""];
 	}
 	const raw = displayName(lot).replace(/\s*\/\s*/g, "/");
-	if (raw.includes("/") && !/house|office/i.test(raw)) return raw.split("/").map((part) => part.trim()).filter(Boolean);
-	const comma = raw.indexOf(",");
-	return splitSurnames((comma >= 0 ? raw.slice(0, comma) : raw).trim());
+	if (raw.includes("/") && !/house|office/i.test(raw)) return raw.split("/").map((part) => lastOnly(part)).filter(Boolean);
+	return splitSurnames(lastOnly(raw));
 }
 function splitSurnames(surname) {
 	const parts = surname.split(/\s+/).filter(Boolean);
@@ -4241,7 +4335,7 @@ function North({ dir }) {
 		]
 	});
 }
-function PlatMap({ sheet, query, filter, selected, lots, textScale = 1, symbols = false, heat, dropLot = "", stickyIds, onSelect, onCamera, onPlantCamera, onAlarm, alarmOn = false, hideNames = false, onlyNameId = "", plain = false }) {
+var PlatMap = (0, import_react.memo)(function PlatMap({ sheet, query, filter, selected, lots, textScale = 1, symbols = false, heat, dropLot = "", stickyIds, onSelect, onCamera, onPlantCamera, onAlarm, alarmOn = false, hideNames = false, onlyNameId = "", plain = false }) {
 	const spec = SHEETS[sheet];
 	const [, , vbW, vbH] = spec.viewBox.split(/[ ,]/).map(Number);
 	const byId = new Map(lots.map((item) => [item.id, item]));
@@ -4526,7 +4620,7 @@ function PlatMap({ sheet, query, filter, selected, lots, textScale = 1, symbols 
 			}) : null] }, "plant-devices")) : null
 		]
 	});
-}
+}, (prev, next) => prev.sheet === next.sheet && prev.query === next.query && prev.selected === next.selected && prev.lots === next.lots && prev.symbols === next.symbols && prev.heat === next.heat && prev.hideNames === next.hideNames && prev.onlyNameId === next.onlyNameId && prev.plain === next.plain && prev.alarmOn === next.alarmOn && prev.filter === next.filter && prev.stickyIds === next.stickyIds && prev.dropLot === next.dropLot);
 function Rose({ x, y }) {
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("g", {
 		transform: `translate(${x} ${y})`,
@@ -4830,19 +4924,35 @@ var LotBox = (0, import_react.memo)(function LotBox({ box, lot, dim, selected, o
 	const maint = lot.maintenance?.trim() ?? "";
 	const isLeak = /^leak$/i.test(maint);
 	const needsRoof = lot.roofReplace === "Yes";
+	const halves = [
+		!heat && !lot.rentPaid && lot.lateRent?.trim() ? "#ff5a00" : "",
+		!heat && lot.status === "Eviction" ? "#e10600" : "",
+		!heat && isLeak ? "#2f7bff" : "",
+		!heat && maint && !isLeak ? "#f0c400" : "",
+		!heat && needsRoof ? "#2f6bff" : "",
+		!heat && lot.status === "Empty" && vacantDays(lot.emptySince) >= vacantLimit() ? "#ff9f1c" : "",
+		!heat && leaseSoon(lot.leaseEnd) ? "#b0cdf5" : "",
+		!heat && depositUrgent(lot) ? "#f5aaaa" : ""
+	].filter(Boolean);
+	const split = halves.length >= 2;
 	const cls = [
 		"lot",
 		heat ? "heat" : "",
 		!heat && lot.status === "Occupied" ? "occupied" : "",
+		!heat && lot.status === "Occupied" && isRenterLot(lot) ? "renter" : "",
 		!heat && lot.status === "Empty" ? "empty" : "",
+		!heat && lot.status === "Empty" && vacantDays(lot.emptySince) >= vacantLimit() ? "vacant" : "",
+		!heat && leaseSoon(lot.leaseEnd) ? "lease" : "",
+		!heat && depositUrgent(lot) ? "deposit" : "",
 		!heat && lot.status === "Open" ? "open" : "",
 		!heat && lot.status === "Eviction" ? "eviction" : "",
 		!heat && lot.issues ? "notes" : "",
-		!heat && lot.lateRent?.trim() ? "late" : "",
+		!heat && !lot.rentPaid && lot.lateRent?.trim() ? "late" : "",
 		!heat && maint && !isLeak ? "maint" : "",
 		!heat && isLeak ? "leak" : "",
 		!heat && needsRoof ? "roof" : "",
 		dim ? "dim" : "",
+		split ? "split" : "",
 		selected ? "selected" : ""
 	].filter(Boolean).join(" ");
 	const note = Math.max(8, Math.min(16, Math.min(box.w, box.h) * .28));
@@ -4892,6 +5002,26 @@ var LotBox = (0, import_react.memo)(function LotBox({ box, lot, dim, selected, o
 				pointerEvents: "fill",
 				"data-lot-id": lot.id
 			}),
+			split ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("g", {
+				pointerEvents: "none",
+				clipPath: `url(#clip-${lot.id.replace(/[^a-z0-9]/gi, "")})`,
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("defs", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("clipPath", {
+					id: `clip-${lot.id.replace(/[^a-z0-9]/gi, "")}`,
+					children: box.points ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("polygon", { points: box.points }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", {
+						x: box.x,
+						y: box.y,
+						width: box.w,
+						height: box.h
+					})
+				}) }), halves.map((color, index) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", {
+					className: "split-half",
+					x: box.x + box.w / halves.length * index,
+					y: box.y,
+					width: box.w / halves.length,
+					height: box.h,
+					style: { "--half": color }
+				}, color))]
+			}) : null,
 			marked ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", {
 				"data-lot-id": lot.id,
 				x: noteX,
@@ -4956,6 +5086,7 @@ var LotBox = (0, import_react.memo)(function LotBox({ box, lot, dim, selected, o
 				})()
 			}) : null,
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("text", {
+				className: "lot-num",
 				x: lotNumX,
 				y: lotNumY,
 				fontSize: fsLot,
@@ -5009,7 +5140,7 @@ var LotBox = (0, import_react.memo)(function LotBox({ box, lot, dim, selected, o
 				y: lot.wiring === "Yes" || lot.wiring === "No" ? box.y + box.h - 3 - Math.min(fsLot * .85, box.h * .34) * 2 : box.y + box.h - 2 - Math.min(fsLot * .85, box.h * .34),
 				s: Math.min(fsLot * .85, box.h * .34)
 			}) : null,
-			symbols && !heat && lot.pressureWash === "Needs" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SprayMark, {
+			symbols && !heat && needsWash$1(lot) ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SprayMark, {
 				x: box.x + box.w - 3 - Math.min(fsLot * .85, box.h * .34),
 				y: /^(yes|y)$/i.test(lot.key?.trim() ?? "") ? Math.max(box.y + 2, box.y + box.h - 3 - Math.min(fsLot * .85, box.h * .34) * 2.55) : box.y + box.h - 3 - Math.min(fsLot * .85, box.h * .34) * 1.15,
 				s: Math.min(fsLot * .85, box.h * .34)
@@ -5035,7 +5166,7 @@ var LotBox = (0, import_react.memo)(function LotBox({ box, lot, dim, selected, o
 				x: box.x + (box.w - Math.min(fsLot * 1.05, box.h * .42)) / 2,
 				y: box.y + box.h - Math.min(fsLot * 1.05, box.h * .42),
 				s: Math.min(fsLot * 1.05, box.h * .42),
-				fill: (lot.guests ?? []).length > 0 && (lot.guests ?? []).every((guest) => guest.name.trim()) ? "#1c1916" : "#ff5a00"
+				fill: (lot.guests ?? []).length > 0 && (lot.guests ?? []).every((guest) => (guest?.name ?? "").trim()) ? "#1c1916" : "#ff5a00"
 			}) : null,
 			symbols && !heat ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(PetMarks, {
 				box,
@@ -5125,74 +5256,209 @@ function AuditLog() {
 		] }, row.id)) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("li", { children: "No entries yet." }) })]
 	});
 }
-function HandymanBoard({ lots }) {
-	const fromLots = (0, import_react.useMemo)(() => lots.flatMap((lot) => (lot.maintLog ?? []).map((job) => ({
+function due(value) {
+	if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+	return (/* @__PURE__ */ new Date(`${value}T00:00:00`)).getTime() <= Date.now() + 12096e5;
+}
+function HandymanBoard({ lots, onOpen }) {
+	const [extra, setExtra] = (0, import_react.useState)([]);
+	const [open, setOpen] = (0, import_react.useState)(false);
+	const [note, setNote] = (0, import_react.useState)("");
+	const [lotId, setLotId] = (0, import_react.useState)("");
+	const [photo, setPhoto] = (0, import_react.useState)("");
+	const auto = (0, import_react.useMemo)(() => lots.flatMap((lot) => {
+		const rows = [];
+		if (due(lot.acCleaning)) rows.push({
+			id: `${lot.id}-clean`,
+			lot: lot.lot,
+			lotId: lot.id,
+			category: "AC cleaning",
+			note: `Due ${lot.acCleaning}`,
+			priority: "Low",
+			status: "Open",
+			auto: true
+		});
+		if (due(lot.acFilter)) rows.push({
+			id: `${lot.id}-filter`,
+			lot: lot.lot,
+			lotId: lot.id,
+			category: "Change filter",
+			note: `Due ${lot.acFilter}`,
+			priority: "Low",
+			status: "Open",
+			auto: true
+		});
+		if (due(lot.acService)) rows.push({
+			id: `${lot.id}-service`,
+			lot: lot.lot,
+			lotId: lot.id,
+			category: "AC service",
+			note: `Due ${lot.acService}`,
+			priority: "Low",
+			status: "Open",
+			auto: true
+		});
+		return rows;
+	}), [lots]);
+	const fromLots = (0, import_react.useMemo)(() => lots.flatMap((lot) => (lot.maintLog ?? []).filter((job) => job.done !== "Yes").map((job) => ({
 		id: job.id,
 		lot: lot.lot,
-		category: "General",
-		note: job.note,
+		lotId: lot.id,
+		category: "Work order",
+		note: job.note || "Open job",
 		priority: "Medium",
-		status: job.done ? "Done" : "Open"
+		status: "Open",
+		photo: job.photo
 	}))), [lots]);
-	const [extra, setExtra] = (0, import_react.useState)([]);
-	const [note, setNote] = (0, import_react.useState)("");
-	const [lot, setLot] = (0, import_react.useState)("");
-	const jobs = [...extra, ...fromLots];
+	const jobs = [
+		...extra.filter((job) => job.status !== "Done"),
+		...fromLots,
+		...auto
+	];
+	const groups = [
+		"Work order",
+		"AC cleaning",
+		"Change filter",
+		"AC service",
+		"General"
+	];
 	function add() {
-		if (!note.trim()) return;
+		if (!note.trim() && !photo) return;
+		const picked = lots.find((item) => item.id === lotId);
 		setExtra((current) => [{
 			id: crypto.randomUUID(),
-			lot,
-			category: "General",
-			note: note.trim(),
+			lot: picked?.lot ?? "",
+			lotId,
+			category: "Work order",
+			note: note.trim() || "Photo",
 			priority: "Medium",
-			status: "Open"
+			status: "Open",
+			photo
 		}, ...current]);
 		setNote("");
+		setPhoto("");
+		setOpen(false);
 	}
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 		className: "handyman-board",
 		children: [
-			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("header", {
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("header", {
 				className: "home-head",
-				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 					className: "eyebrow",
 					children: "MAINTENANCE"
-				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { children: "Work orders" })] })
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { children: "Work orders" })] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+					type: "button",
+					className: "business-primary",
+					onClick: () => setOpen(true),
+					children: "Add"
+				})]
 			}),
-			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "plant-form",
-				children: [
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-						value: lot,
-						placeholder: "Lot",
-						onChange: (e) => setLot(e.target.value)
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-						value: note,
-						placeholder: "Job",
-						onChange: (e) => setNote(e.target.value)
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-						type: "button",
-						className: "business-primary",
-						onClick: add,
-						children: "Add"
-					})
-				]
+			groups.map((group) => {
+				const rows = jobs.filter((job) => job.category === group);
+				if (!rows.length) return null;
+				return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", { children: group }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", {
+					className: "plant-log",
+					children: rows.map((job) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("li", { children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", { children: job.lotId ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							className: "mini",
+							onClick: () => onOpen?.(job.lotId),
+							children: ["Lot ", job.lot]
+						}) : `Lot ${job.lot || "—"}` }),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: job.note }),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("small", { children: [job.priority, job.auto ? " · timer" : ""] }),
+						job.photo ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+							src: job.photo,
+							alt: "",
+							style: {
+								maxWidth: 120,
+								display: "block"
+							}
+						}) : null
+					] }, job.id))
+				})] }, group);
 			}),
-			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", {
-				className: "plant-log",
-				children: jobs.map((job) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("li", { children: [
-					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("b", { children: ["Lot ", job.lot || "—"] }),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: job.note }),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("small", { children: [
-						job.status,
-						" · ",
-						job.priority
-					] })
-				] }, job.id))
-			})
+			open ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+				className: "notice-pop",
+				role: "presentation",
+				onClick: () => setOpen(false),
+				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "notice-card",
+					role: "dialog",
+					"aria-label": "Add work order",
+					onClick: (e) => e.stopPropagation(),
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+							className: "pet-title",
+							children: "Add work order"
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+							className: "wiring-field",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Lot" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("select", {
+								className: "mow-select",
+								value: lotId,
+								onChange: (e) => setLotId(e.target.value),
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
+									value: "",
+									children: "Choose a lot"
+								}), lots.map((item) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("option", {
+									value: item.id,
+									children: [
+										"Lot ",
+										item.lot,
+										" · ",
+										item.address,
+										" ",
+										item.street
+									]
+								}, item.id))]
+							})]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+							className: "wiring-field",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Note" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", {
+								rows: 3,
+								value: note,
+								onChange: (e) => setNote(e.target.value)
+							})]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+							className: "wiring-field",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Photo" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "file",
+								accept: "image/*",
+								onChange: (e) => {
+									const file = e.target.files?.[0];
+									if (!file) return;
+									const reader = new FileReader();
+									reader.onload = () => setPhoto(String(reader.result || ""));
+									reader.readAsDataURL(file);
+								}
+							})]
+						}),
+						photo ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+							src: photo,
+							alt: "",
+							style: { maxWidth: 160 }
+						}) : null,
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "notice-actions",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								className: "business-primary",
+								type: "button",
+								onClick: add,
+								children: "Add"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								className: "filter",
+								type: "button",
+								onClick: () => setOpen(false),
+								children: "Close"
+							})]
+						})
+					]
+				})
+			}) : null
 		]
 	});
 }
@@ -5336,6 +5602,66 @@ function LowesShop() {
 	});
 }
 var CHOICES = [
+	{
+		id: "w-month",
+		page: "Widgets",
+		title: "Month snapshot",
+		view: "map"
+	},
+	{
+		id: "w-due",
+		page: "Widgets",
+		title: "Due this week",
+		view: "todo"
+	},
+	{
+		id: "w-maint",
+		page: "Widgets",
+		title: "Maintenance this week",
+		view: "handyman"
+	},
+	{
+		id: "w-bills",
+		page: "Widgets",
+		title: "Bills this week",
+		view: "business"
+	},
+	{
+		id: "w-priority",
+		page: "Widgets",
+		title: "Priorities",
+		view: "todo"
+	},
+	{
+		id: "w-guests",
+		page: "Widgets",
+		title: "Guests",
+		view: "map"
+	},
+	{
+		id: "w-violations",
+		page: "Widgets",
+		title: "Violations",
+		view: "map"
+	},
+	{
+		id: "w-weather",
+		page: "Widgets",
+		title: "Weather",
+		view: "plant"
+	},
+	{
+		id: "w-map",
+		page: "Widgets",
+		title: "Map",
+		view: "map"
+	},
+	{
+		id: "w-tenants",
+		page: "Widgets",
+		title: "Tenants",
+		view: "register"
+	},
 	{
 		id: "map",
 		page: "Maps",
@@ -5494,11 +5820,11 @@ var CHOICES = [
 	}
 ];
 var SLOT_KEY = "magnolia-home-slots";
-var PAGES = [...new Set(CHOICES.map((choice) => choice.page))];
+var WIDGETS = CHOICES.filter((choice) => choice.page === "Widgets");
 function loadSlots() {
 	try {
 		const saved = JSON.parse(localStorage.getItem(SLOT_KEY) ?? "null");
-		if (Array.isArray(saved) && saved.length >= 4) return saved.map((id) => typeof id === "string" && CHOICES.some((choice) => choice.id === id) ? id : null);
+		if (Array.isArray(saved) && saved.length >= 4) return saved.map((id) => typeof id === "string" && WIDGETS.some((choice) => choice.id === id) ? id : null);
 	} catch {}
 	return [
 		null,
@@ -5535,7 +5861,7 @@ function HomeBoard({ lots, onOpen }) {
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 				className: "home-grid home-slots",
 				children: slots.map((id, index) => {
-					const choice = CHOICES.find((item) => item.id === id);
+					const choice = WIDGETS.find((item) => item.id === id);
 					return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("article", {
 						className: choice ? "home-slot is-filled" : "home-slot",
 						children: choice ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
@@ -5550,13 +5876,14 @@ function HomeBoard({ lots, onOpen }) {
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TileBody, {
 								id: choice.id,
-								lots
+								lots,
+								onOpen
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 								type: "button",
 								className: "business-primary",
 								onClick: () => onOpen(choice.view),
-								children: ["Open ", choice.page]
+								children: ["Open ", VIEW_LABEL[choice.view] ?? choice.page]
 							})
 						] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
 							className: "home-slot-add",
@@ -5565,14 +5892,11 @@ function HomeBoard({ lots, onOpen }) {
 								onChange: (e) => setSlot(index, e.target.value || null),
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
 									value: "",
-									children: "Choose from a page"
-								}), PAGES.map((page) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("optgroup", {
-									label: page,
-									children: CHOICES.filter((item) => item.page === page).map((item) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
-										value: item.id,
-										children: item.title
-									}, item.id))
-								}, page))]
+									children: "Choose a widget"
+								}), WIDGETS.map((item) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
+									value: item.id,
+									children: item.title
+								}, item.id))]
 							})]
 						})
 					}, index);
@@ -5587,7 +5911,25 @@ function HomeBoard({ lots, onOpen }) {
 		]
 	});
 }
-function TileBody({ id, lots }) {
+var VIEW_LABEL = {
+	map: "Maps",
+	meeting: "Meeting",
+	todo: "To-Do",
+	mow: "Mow",
+	business: "Business",
+	heat: "Financial",
+	handyman: "Maintenance",
+	plant: "Treatment Plant",
+	vendors: "Vendors",
+	register: "Register",
+	audit: "Audit"
+};
+function TileBody({ id, lots, onOpen }) {
+	if (id.startsWith("w-")) return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(WidgetBody, {
+		id,
+		lots,
+		onOpen
+	});
 	const plant = readJson("magnolia-treatment-plant", {});
 	const stock = readJson("magnolia-inventory", {});
 	if (id === "map") return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
@@ -5751,6 +6093,421 @@ function TileBody({ id, lots }) {
 		});
 	}
 	return null;
+}
+function money(value) {
+	const n = Number(String(value ?? "").replace(/[$,\s]/g, ""));
+	return Number.isFinite(n) ? n : 0;
+}
+function plusDays(days) {
+	const date = /* @__PURE__ */ new Date();
+	date.setDate(date.getDate() + days);
+	return dayStamp(date);
+}
+function withinWeek(value) {
+	const day = parseDay(value);
+	if (!day) return false;
+	return day <= plusDays(7);
+}
+function rentOf(lot) {
+	return money(lot.rent) || money(lot.lotRent) + money(lot.homeRent);
+}
+function violationCount(lot) {
+	const notes = (lot.notices ?? []).filter((note) => /violation|noise|lawn|guest|notice/i.test(`${note.kind} ${note.note ?? ""}`)).length;
+	return (lot.violations?.trim() ? lot.violations.split(/[;\n]/).filter((part) => part.trim()).length : 0) + notes;
+}
+function DropList({ label, rows }) {
+	const shown = rows.slice(0, 5);
+	const line = (row) => {
+		const lot = row.text.match(/^Lot\s+(\S+)\s*·\s*(.*)$/);
+		const parts = (lot ? lot[2] : row.text).split(" · ");
+		const last = parts[parts.length - 1] ?? "";
+		const moneyBit = /^\$[\d,]+$/.test(last) ? parts.pop() : "";
+		const countBit = /^\d+$/.test(last) && parts.length > 1 ? parts.pop() : "";
+		return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			className: row.tone ? `w-row ${row.tone}` : "w-row",
+			children: [
+				lot ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", {
+					className: "w-lot",
+					children: lot[1]
+				}) : null,
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: parts[0] }), parts.slice(1).length ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: parts.slice(1).join(" · ") }) : null] }),
+				moneyBit ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("em", {
+					className: "w-money",
+					children: moneyBit
+				}) : null,
+				countBit ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("em", {
+					className: "w-count",
+					children: countBit
+				}) : null
+			]
+		}, row.key);
+	};
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		className: "w-list",
+		children: [shown.map(line), rows.length > 5 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("details", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("summary", { children: label }), rows.slice(5).map(line)] }) : rows.length ? null : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+			className: "w-empty",
+			children: "None right now."
+		})]
+	});
+}
+function WidgetBody({ id, lots, onOpen }) {
+	const [moneyMap, setMoneyMap] = (0, import_react.useState)(false);
+	const [violationSort, setViolationSort] = (0, import_react.useState)("count");
+	const today = dayStamp();
+	const week = plusDays(7);
+	const occupied = lots.filter((lot) => lot.status === "Occupied");
+	const late = lots.filter((lot) => lot.lateRent?.trim() || lot.status === "Eviction");
+	const monthly = occupied.reduce((sum, lot) => sum + rentOf(lot), 0);
+	const due = buildTodo(lots).filter((item) => item.date && item.date <= week);
+	const maint = lots.flatMap((lot) => {
+		const rows = [];
+		if (withinWeek(lot.acCleaning)) rows.push(`Lot ${lot.lot} · AC cleaning ${lot.acCleaning}`);
+		if (withinWeek(lot.acFilter)) rows.push(`Lot ${lot.lot} · filter ${lot.acFilter}`);
+		if (withinWeek(lot.acService)) rows.push(`Lot ${lot.lot} · AC service ${lot.acService}`);
+		if (withinWeek(lot.washDate)) rows.push(`Lot ${lot.lot} · wash ${lot.washDate}`);
+		for (const job of lot.maintLog ?? []) {
+			if (job.done === "Yes") continue;
+			if (!job.date || withinWeek(job.date)) rows.push(`Lot ${lot.lot} · ${job.note || "Work order"}`);
+		}
+		return rows;
+	});
+	const bills = readJson("magnolia-park-bills", []).filter((bill) => bill.due && parseDay(bill.due) && parseDay(bill.due) <= week);
+	const priorities = (0, import_react.useMemo)(() => {
+		return lots.flatMap((lot) => {
+			const items = [];
+			if (lot.status === "Eviction") items.push({
+				key: `${lot.id}-evict`,
+				text: `Lot ${lot.lot} eviction`,
+				score: 100,
+				page: "map"
+			});
+			if (lot.lateRent?.trim()) items.push({
+				key: `${lot.id}-late`,
+				text: `Lot ${lot.lot} late rent`,
+				score: 80,
+				page: "map"
+			});
+			if (/^leak$/i.test(lot.maintenance ?? "")) items.push({
+				key: `${lot.id}-leak`,
+				text: `Lot ${lot.lot} leak`,
+				score: 70,
+				page: "handyman"
+			});
+			const openJobs = (lot.maintLog ?? []).filter((job) => job.done !== "Yes").length;
+			if (openJobs) items.push({
+				key: `${lot.id}-work`,
+				text: `Lot ${lot.lot} · ${openJobs} work orders`,
+				score: 40,
+				page: "handyman"
+			});
+			return items;
+		}).sort((a, b) => b.score - a.score);
+	}, [lots]);
+	const guests = lots.flatMap((lot) => (lot.guests ?? []).map((guest, index) => ({
+		guest,
+		lot,
+		index
+	})));
+	const unregistered = guests.filter((row) => !row.guest.card?.name && !row.guest.card?.data);
+	const registered = guests.filter((row) => row.guest.card?.name || row.guest.card?.data);
+	const arrivals = guests.filter((row) => row.guest.arrival && row.guest.arrival >= today);
+	const violations = lots.map((lot) => ({
+		lot,
+		count: violationCount(lot),
+		type: (lot.notices?.[0]?.kind || lot.violations || "Violation").split(/[,\n]/)[0].trim()
+	})).filter((row) => row.count > 0).sort((a, b) => violationSort === "type" ? a.type.localeCompare(b.type) || b.count - a.count : b.count - a.count);
+	const ranked = occupied.map((lot) => ({
+		lot,
+		rent: rentOf(lot),
+		bad: violationCount(lot) + (lot.lateRent?.trim() ? 2 : 0) + (lot.status === "Eviction" ? 4 : 0),
+		yearly: rentOf(lot) * 12
+	})).filter((row) => row.lot.name.trim()).sort((a, b) => b.rent - b.bad * 150 - (a.rent - a.bad * 150));
+	const heat = Object.fromEntries(lots.map((lot) => {
+		const rent = rentOf(lot);
+		const fill = lot.status === "Empty" ? "#d5d5d5" : rent >= 800 ? "#1b6b45" : rent >= 500 ? "#7dcea0" : "#dce8da";
+		return [lot.id, {
+			fill,
+			ink: "#1c1916",
+			value: rent ? `$${rent}` : ""
+		}];
+	}));
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+		id === "w-month" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			className: "w-stats",
+			children: [
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "w-stat",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", {
+						className: "is-occupied",
+						children: occupied.length
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Occupied" })]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "w-stat",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", {
+						className: "is-empty",
+						children: lots.filter((lot) => lot.status === "Empty").length
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Empty" })]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "w-stat",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("b", {
+						className: late.length ? "is-late" : "is-paid",
+						children: ["$", monthly.toLocaleString()]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "This month" })]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "w-stat",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("b", {
+						className: late.length ? "is-late" : "is-paid",
+						children: ["$", (monthly * 12).toLocaleString()]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "This year" })]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "w-stat",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", {
+						className: "is-late",
+						children: late.length
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Late or eviction" })]
+				})
+			]
+		}) : null,
+		id === "w-due" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(DropList, {
+			label: "Show all",
+			rows: due.map((item) => ({
+				key: item.id,
+				text: `Lot ${item.lot} · ${item.text || item.notes}`
+			}))
+		}) : null,
+		id === "w-maint" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(DropList, {
+			label: "Show all",
+			rows: maint.map((text, index) => ({
+				key: String(index),
+				text
+			}))
+		}) : null,
+		id === "w-bills" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(DropList, {
+			label: "Show all",
+			rows: bills.map((bill, index) => ({
+				key: String(index),
+				text: `${bill.name || "Bill"} · ${bill.due}${bill.amount ? ` · $${money(bill.amount)}` : ""}`
+			}))
+		}) : null,
+		id === "w-priority" ? priorities.length ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			className: "w-list",
+			children: [priorities.slice(0, 5).map((row, index) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+				type: "button",
+				className: "w-row w-link",
+				onClick: () => onOpen(row.page),
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", {
+					className: "w-rank",
+					children: index + 1
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: row.text })]
+			}, row.key)), priorities.length > 5 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("details", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("summary", { children: "Show all" }), priorities.slice(5).map((row, index) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+				type: "button",
+				className: "w-row w-link",
+				onClick: () => onOpen(row.page),
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", {
+					className: "w-rank",
+					children: index + 6
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: row.text })]
+			}, row.key))] }) : null]
+		}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+			className: "w-empty",
+			children: "None right now."
+		}) : null,
+		id === "w-guests" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			className: "w-list",
+			children: [
+				unregistered.map((row) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "w-row is-alert",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", {
+						className: "w-lot",
+						children: row.lot.lot
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: guestLabel(row.guest) }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+						className: "w-pill",
+						children: "Unregistered"
+					})] })]
+				}, `${row.lot.id}-${row.index}`)),
+				registered.map((row) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "w-row",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", {
+						className: "w-lot",
+						children: row.lot.lot
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: guestLabel(row.guest) }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Registered" })] })]
+				}, `${row.lot.id}-r-${row.index}`)),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: "w-kicker",
+					children: "Arriving"
+				}),
+				arrivals.length ? arrivals.map((row) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "w-row",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", { children: ["Lot ", row.lot.lot] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [row.guest.arrival, row.guest.departure ? ` to ${row.guest.departure}` : ""] })]
+				}, `${row.lot.id}-a-${row.index}`)) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: "w-empty",
+					children: "No arrivals on the books."
+				}),
+				guests.length ? null : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: "w-empty",
+					children: "No guests on file."
+				})
+			]
+		}) : null,
+		id === "w-violations" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("select", {
+			value: violationSort,
+			onChange: (event) => setViolationSort(event.target.value),
+			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
+				value: "count",
+				children: "Most first"
+			}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
+				value: "type",
+				children: "By type"
+			})]
+		}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(DropList, {
+			label: "Show all",
+			rows: violations.map((row) => ({
+				key: row.lot.id,
+				text: `Lot ${row.lot.lot} · ${row.type} · ${row.count}`
+			}))
+		})] }) : null,
+		id === "w-weather" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(WeatherCard, {}) : null,
+		id === "w-map" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+			type: "button",
+			className: "business-secondary",
+			onClick: () => setMoneyMap((on) => !on),
+			children: moneyMap ? "Financial" : "Regular"
+		}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+			type: "button",
+			className: "home-minimap",
+			onClick: () => onOpen(moneyMap ? "heat" : "map"),
+			children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(PlatMap, {
+				sheet: 1,
+				query: "",
+				filter: "all",
+				selected: null,
+				lots,
+				heat: moneyMap ? heat : void 0,
+				onSelect: () => onOpen(moneyMap ? "heat" : "map")
+			})
+		})] }) : null,
+		id === "w-tenants" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			className: "w-list",
+			children: [
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: "w-kicker",
+					children: "Top"
+				}),
+				ranked[0] ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "w-row",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: displayName(ranked[0].lot) || `Lot ${ranked[0].lot.lot}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+						"$",
+						ranked[0].rent,
+						"/mo · $",
+						ranked[0].yearly,
+						"/yr · ",
+						ranked[0].bad,
+						" marks"
+					] })]
+				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: "w-empty",
+					children: "None"
+				}),
+				ranked.length > 1 ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(DropList, {
+					label: "Show all",
+					rows: ranked.slice(1, 8).map((row) => ({
+						key: row.lot.id,
+						text: `${displayName(row.lot) || "Lot " + row.lot.lot} · $${row.rent}/mo · $${row.yearly}/yr · ${row.bad} marks`
+					}))
+				}) : null,
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: "w-kicker",
+					children: "Lowest"
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+					className: "w-row",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: ranked.length ? displayName(ranked[ranked.length - 1].lot) : "None" }), ranked.length ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+						"$",
+						ranked[ranked.length - 1].rent,
+						"/mo · ",
+						ranked[ranked.length - 1].bad,
+						" marks"
+					] }) : null]
+				})
+			]
+		}) : null
+	] });
+}
+function guestLabel(guest) {
+	return [
+		guest.name || "Guest",
+		guest.arrival && guest.arrival >= dayStamp() ? `in ${guest.arrival}` : "",
+		guest.departure ? `out ${guest.departure}` : ""
+	].filter(Boolean).join(" · ");
+}
+function WeatherCard() {
+	const [skyNow, setSky] = (0, import_react.useState)(null);
+	const [failed, setFailed] = (0, import_react.useState)(false);
+	(0, import_react.useEffect)(() => {
+		let stop = false;
+		fetch("https://api.open-meteo.com/v1/forecast?latitude=28.6292&longitude=-81.4418&current=temperature_2m,weather_code,wind_speed_10m&daily=precipitation_sum,wind_speed_10m_max,weather_code&precipitation_unit=inch&wind_speed_unit=mph&timezone=America%2FNew_York&forecast_days=3").then((res) => res.json()).then((data) => {
+			if (stop) return;
+			const rain = Number(data?.daily?.precipitation_sum?.[0]);
+			const wind = Number(data?.current?.wind_speed_10m);
+			const gust = Number(data?.daily?.wind_speed_10m_max?.[0]);
+			const code = Number(data?.current?.weather_code);
+			const storm = Number.isFinite(rain) && rain >= .5 || Number.isFinite(gust) && gust >= 25;
+			setSky({
+				name: sky(code),
+				wind: Number.isFinite(wind) ? `${Math.round(wind)} mph` : "—",
+				rain: Number.isFinite(rain) ? `${rain.toFixed(2)} in` : "—",
+				storm: storm ? "Watch" : "None"
+			});
+		}).catch(() => {
+			if (!stop) setFailed(true);
+		});
+		return () => {
+			stop = true;
+		};
+	}, []);
+	if (failed) return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+		className: "w-empty",
+		children: "Weather unavailable"
+	});
+	if (!skyNow) return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+		className: "w-empty",
+		children: "Loading weather…"
+	});
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		className: "w-stats",
+		children: [
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "w-stat",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", { children: skyNow.name }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Now" })]
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "w-stat",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", { children: skyNow.wind }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Wind" })]
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "w-stat",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", { children: skyNow.rain }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Rain" })]
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "w-stat",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", { children: skyNow.storm }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Storms" })]
+			})
+		]
+	});
+}
+function sky(code) {
+	if (code === 0) return "Clear";
+	if (code <= 3) return "Cloudy";
+	if (code <= 48) return "Fog";
+	if (code <= 67) return "Rain";
+	if (code <= 77) return "Snow";
+	if (code <= 82) return "Showers";
+	if (code >= 95) return "Thunderstorm";
+	return "Mixed";
 }
 function WeatherLine() {
 	const [text, setText] = (0, import_react.useState)("Loading weather…");
@@ -6825,49 +7582,6 @@ function VendorPortal({ vendorId }) {
 		]
 	});
 }
-var createSsrRpc = (functionId) => {
-	const url = "/_serverFn/" + functionId;
-	const serverFnMeta = { id: functionId };
-	const fn = async (...args) => {
-		return (await getServerFnById(functionId, { origin: "server" }))(...args);
-	};
-	return Object.assign(fn, {
-		url,
-		serverFnMeta,
-		[TSS_SERVER_FUNCTION]: true
-	});
-};
-var listVersions = createServerFn({ method: "GET" }).handler(createSsrRpc("63b2278e80f850fb8a80f752dae9b14d45011a628e2335494e988a272f4c8a3d"));
-var restoreVersion = createServerFn({ method: "POST" }).validator((data) => {
-	const id = typeof data?.id === "string" ? data.id : "";
-	if (!/^magnolia-[\w-]+\.json$/.test(id)) throw new Error("Unknown version");
-	return { id };
-}).handler(createSsrRpc("e6440476118fcdacc74a3fe14b5285fa6e88db22cd0c8c49c06f9cf6d20d1c9a"));
-var readMaster = createServerFn({ method: "GET" }).handler(createSsrRpc("93f4e9998517322f949f4cdcf16a741c3e82df3147f942aeda823f14047ef63c"));
-var writeMaster = createServerFn({ method: "POST" }).validator((data) => {
-	if (!data || !Array.isArray(data.lots)) throw new Error("Master file needs a lot list");
-	const store = data.store && typeof data.store === "object" ? Object.fromEntries(Object.entries(data.store).filter((entry) => typeof entry[0] === "string" && typeof entry[1] === "string")) : void 0;
-	return {
-		saved: typeof data.saved === "string" ? data.saved : (/* @__PURE__ */ new Date()).toISOString(),
-		lots: data.lots,
-		bills: Array.isArray(data.bills) ? data.bills : void 0,
-		mowings: Array.isArray(data.mowings) ? data.mowings : void 0,
-		board: Array.isArray(data.board) ? data.board : void 0,
-		store
-	};
-}).handler(createSsrRpc("a69e9ce8decaba572e2a0b279bb6090ff0d09bec755a1b4e3629e0bc1600ddf1"));
-var saveBills = createServerFn({ method: "POST" }).validator((data) => {
-	if (!data || !Array.isArray(data.bills)) throw new Error("Bills need a list");
-	return { bills: data.bills };
-}).handler(createSsrRpc("8a5c096e51c7fa1603bcbebdffe4f71a0c7c825cc457d059b29c650e22041394"));
-var saveMowings = createServerFn({ method: "POST" }).validator((data) => {
-	if (!data || !Array.isArray(data.mowings)) throw new Error("Mowings need a list");
-	return { mowings: data.mowings };
-}).handler(createSsrRpc("af7d6386af86ff7e1e46913c237d29b24079d16eb53d52c4d5130cae25c217c0"));
-var saveBoard = createServerFn({ method: "POST" }).validator((data) => {
-	if (!data || !Array.isArray(data.board)) throw new Error("Board needs a list");
-	return { board: data.board };
-}).handler(createSsrRpc("d369c18cc29680223a2bc5a4ac5ceadfe62a988c086856d0301f283a1c882af7"));
 var validId = (value) => typeof value === "string" && /^[a-zA-Z0-9_.:-]{1,100}$/.test(value);
 var text = (value, max = 4e3) => typeof value === "string" ? value.trim().slice(0, max) : "";
 var date = (value) => {
@@ -6958,6 +7672,31 @@ var deleteBusinessAttachment = createServerFn({ method: "POST" }).middleware([au
 	if (!validId(data?.id)) throw new Error("Invalid attachment id.");
 	return { id: data.id };
 }).handler(createSsrRpc("2ef8254051bee5948228ea49ef0a9f659af201aeae53b6baab7aa3b24755fc11"));
+function safe(value) {
+	return typeof value === "string" ? value : value == null ? "" : String(value);
+}
+var LotGuard = class extends import_react.Component {
+	state = {
+		failed: false,
+		message: ""
+	};
+	static getDerivedStateFromError(error) {
+		return {
+			failed: true,
+			message: error instanceof Error ? error.message : "Unknown error"
+		};
+	}
+	componentDidCatch(error) {
+		console.error("Lot window failed", error);
+	}
+	render() {
+		if (this.state.failed) return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+			className: "qb-note",
+			children: ["This lot failed. ", this.state.message]
+		});
+		return this.props.children;
+	}
+};
 var STORAGE_KEY = "magnolia-lot-edits";
 var DIRTY_KEY = "magnolia-lot-dirty";
 var SESSION_KEY = "magnolia-session";
@@ -7037,6 +7776,13 @@ function maintenancePassword() {
 		return "maintenance";
 	}
 }
+function managerPassword() {
+	try {
+		return localStorage.getItem("magnolia-manager-pass") || "manager";
+	} catch {
+		return "manager";
+	}
+}
 function landlordPassword() {
 	try {
 		const saved = localStorage.getItem(LANDLORD_KEY);
@@ -7049,20 +7795,91 @@ function landlordPassword() {
 		return "magnolia26";
 	}
 }
+function formatPhone(value) {
+	let digits = (value ?? "").replace(/\D/g, "");
+	if (digits.length === 11 && digits.startsWith("1")) digits = digits.slice(1);
+	digits = digits.slice(0, 10);
+	if (!digits) return "";
+	if (digits.length < 4) return digits;
+	if (digits.length < 7) return `${digits.slice(0, 3)}-${digits.slice(3)}`;
+	return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
+}
+function lateDates(value) {
+	return (value ?? "").split(/[,\n]/).map((item) => item.trim()).filter(Boolean);
+}
+function lateFee(rent, dates, today = /* @__PURE__ */ new Date(), paid = "") {
+	const base = Number(String(rent).replace(/[$,\s]/g, "")) || 0;
+	const percent = Math.round(base * .1 * 100) / 100;
+	const end = /^\d{4}-\d{2}-\d{2}$/.test(paid) ? /* @__PURE__ */ new Date(`${paid}T00:00:00`) : today;
+	const start = new Date(end.getFullYear(), end.getMonth(), end.getDate());
+	const rows = dates.filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date)).map((date) => {
+		const due = /* @__PURE__ */ new Date(`${date}T00:00:00`);
+		const days = Math.max(0, Math.round((start.getTime() - due.getTime()) / 864e5));
+		const daily = days * 5;
+		return {
+			date,
+			days,
+			daily,
+			total: percent + daily
+		};
+	});
+	return {
+		base,
+		percent,
+		rows,
+		total: rows.reduce((sum, row) => sum + row.total, 0)
+	};
+}
+function joinLate(dates) {
+	return dates.map((item) => item.trim()).filter(Boolean).join(", ");
+}
+function phoneValid(value) {
+	return (value ?? "").replace(/\D/g, "").length === 10 || (value ?? "").replace(/\D/g, "").length === 0;
+}
 function residentPassword(lot) {
 	const custom = (lot.residentPass ?? "").trim();
 	if (custom) return custom;
-	const person = nameParts((lot.name.split(/\s*\/\s*/)[0] ?? "").trim());
+	const person = nameParts(((lot.name ?? "").split(/\s*\/\s*/)[0] ?? "").trim());
 	const first = person.first.replace(/[^A-Za-z]/g, "").charAt(0).toUpperCase();
 	const last = person.last.replace(/[^A-Za-z]/g, "").charAt(0).toUpperCase();
-	const four = (lot.social4 ?? "").replace(/\D/g, "").slice(-4);
+	const four = (lot.phone ?? "").replace(/\D/g, "").slice(-4);
 	if (!first || !last || four.length !== 4) return "";
 	return `${first}${last}${four}@&`;
 }
 var STORAGE_AT = "magnolia-lot-edits-at";
 var TODO_DONE_KEY = "magnolia-todo-done";
 var TODO_RANK_KEY = "magnolia-todo-rank";
+var NAV_KEY = "magnolia-nav";
 var MAP_KEY = "magnolia-last-map";
+var NAV_TABS = [
+	["home", "Home"],
+	["meeting", "Meeting"],
+	["todo", "To-Do"],
+	["cameras", "Cameras"],
+	["mow", "Mow"],
+	["business", "Business"],
+	["handyman", "Maintenance"],
+	["plant", "Treatment Plant"],
+	["vendors", "Vendors"],
+	["register", "Register"]
+];
+function loadNav() {
+	try {
+		const raw = JSON.parse(localStorage.getItem(NAV_KEY) ?? "null");
+		const known = NAV_TABS.map(([id]) => id);
+		const order = Array.isArray(raw?.order) ? raw.order.filter((id) => known.includes(id)) : [];
+		for (const id of known) if (!order.includes(id)) order.push(id);
+		return {
+			order,
+			hidden: Array.isArray(raw?.hidden) ? raw.hidden.filter((id) => known.includes(id)) : []
+		};
+	} catch {
+		return {
+			order: NAV_TABS.map(([id]) => id),
+			hidden: []
+		};
+	}
+}
 var CAMERA_KEY = "magnolia-camera-office";
 var PLANT_CAMERA_KEY = "magnolia-camera-plant";
 var ALARM_KEY = "magnolia-alarm-plant";
@@ -7101,7 +7918,15 @@ function lotChangeText(prev, next) {
 }
 function rememberLots(lots, savedAt) {
 	try {
-		localStorage.setItem(STORAGE_KEY, JSON.stringify(lots));
+		const slim = lots.map((lot) => {
+			const next = {};
+			for (const [key, value] of Object.entries(lot)) {
+				if (value == null || value === "" || Array.isArray(value) && value.length === 0) continue;
+				next[key] = value;
+			}
+			return next;
+		});
+		localStorage.setItem(STORAGE_KEY, JSON.stringify(slim));
 		if (savedAt) {
 			localStorage.setItem(STORAGE_AT, savedAt);
 			localStorage.removeItem(DIRTY_KEY);
@@ -7111,7 +7936,14 @@ function rememberLots(lots, savedAt) {
 		}
 	} catch {}
 }
-var masterTimer = 0;
+var ownSaveUntil = 0;
+function markOwnSave(saved) {
+	ownSaveUntil = Date.now() + 3e4;
+	if (saved) try {
+		localStorage.setItem(STORAGE_AT, saved);
+	} catch {}
+}
+var sessionChanged = /* @__PURE__ */ new Set();
 var syncListeners = /* @__PURE__ */ new Set();
 function reportSync(state) {
 	syncListeners.forEach((listen) => listen(state));
@@ -7124,19 +7956,59 @@ function listFromStore(store, key) {
 		return;
 	}
 }
-function masterPayload(lots) {
+function masterPayload(lots, changedIds) {
 	const store = collectStore();
 	const saved = (/* @__PURE__ */ new Date()).toISOString();
-	store["magnolia-lot-edits"] = JSON.stringify(lots);
+	const slim = lots.map((lot) => ({
+		...lot,
+		photo: "",
+		lease: lot.lease?.name ? {
+			name: lot.lease.name,
+			data: ""
+		} : null,
+		rulesReceipt: lot.rulesReceipt?.name ? {
+			name: lot.rulesReceipt.name,
+			data: ""
+		} : null,
+		background: lot.background?.name ? {
+			name: lot.background.name,
+			data: ""
+		} : null,
+		noticeFile: lot.noticeFile?.name ? {
+			name: lot.noticeFile.name,
+			data: ""
+		} : null,
+		otherDocs: Array.isArray(lot.otherDocs) ? lot.otherDocs.map((doc) => ({
+			...doc,
+			data: ""
+		})) : []
+	}));
+	store["magnolia-lot-edits"] = JSON.stringify(slim);
 	store["magnolia-lot-edits-at"] = saved;
 	return {
 		saved,
-		lots,
+		lots: slim,
 		bills: listFromStore(store, "magnolia-park-bills"),
 		mowings: listFromStore(store, "magnolia-mow-rounds"),
 		board: listFromStore(store, "magnolia-meeting-board"),
-		store
+		store,
+		changedIds
 	};
+}
+function friendlyNet(err, fallback) {
+	const raw = err instanceof Error ? err.message : "";
+	if (/ENOENT|fetch|network|failed to fetch|aborted|timeout|offline|ECONN|503|502|500/i.test(raw)) return fallback;
+	if (!raw || raw.length > 140) return fallback;
+	return raw;
+}
+async function tryTwice(work) {
+	try {
+		return await work();
+	} catch (err) {
+		if (typeof navigator !== "undefined" && navigator.onLine === false) throw err;
+		await new Promise((resolve) => window.setTimeout(resolve, 700));
+		return work();
+	}
 }
 async function hostUp() {
 	if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
@@ -7153,74 +8025,85 @@ async function hostUp() {
 		window.clearTimeout(timer);
 	}
 }
-function bookRichness(lots) {
-	const keys = [
-		"phone",
-		"email",
-		"social4",
-		"moveIn",
-		"rentDue",
-		"homeYear",
-		"deposit",
-		"balance",
-		"emergencyPhone",
-		"lotRent",
-		"homeRent"
-	];
-	return lots.reduce((count, lot) => count + keys.filter((key) => String(lot[key] ?? "").trim()).length, 0);
+function changedLots(current, incoming) {
+	const byId = new Map(current.map((lot) => [lot.id, lot]));
+	const skip = /* @__PURE__ */ new Set([
+		"history",
+		"changeLog",
+		"maintLog",
+		"managerRequest",
+		"residentRequest"
+	]);
+	const lines = [];
+	for (const next of incoming) {
+		const prev = byId.get(next.id);
+		if (!prev) {
+			lines.push(`Lot ${next.lot} added`);
+			continue;
+		}
+		const fields = Object.keys(next).filter((key) => !skip.has(String(key)) && JSON.stringify(prev[key] ?? "") !== JSON.stringify(next[key] ?? ""));
+		if (!fields.length) continue;
+		lines.push(`Lot ${next.lot} ${next.name || ""}`.trim() + ` — ${fields.slice(0, 4).join(", ")}`);
+	}
+	return lines.slice(0, 8);
 }
-async function publishedBook() {
+var EMPTY_LOTS = [];
+async function officeBook() {
+	let server = null;
 	try {
-		const res = await fetch(`/magnolia-register.json?v=${Date.now()}`, { cache: "no-store" });
+		server = await readMaster();
+	} catch {
+		server = null;
+	}
+	if (server?.lots?.length) return server;
+	try {
+		const live = await liveRegister();
+		if (live?.lots?.length) return live;
+	} catch {}
+	return sharedBook();
+}
+async function sharedBook() {
+	try {
+		const res = await fetch(`${HARD_COPY}?v=${Date.now()}`, { cache: "no-store" });
 		if (!res.ok) return null;
 		const book = await res.json();
-		if (!book || !Array.isArray(book.lots) || book.lots.length === 0) return null;
-		return book;
+		return book?.lots?.length ? book : null;
 	} catch {
 		return null;
 	}
 }
+async function playNotice(kind) {
+	try {
+		const ctx = new AudioContext();
+		const now = ctx.currentTime;
+		(kind === "ok" ? [
+			523,
+			659,
+			784
+		] : [330, 247]).forEach((freq, index) => {
+			const osc = ctx.createOscillator();
+			const gain = ctx.createGain();
+			osc.type = "sine";
+			osc.frequency.value = freq;
+			gain.gain.setValueAtTime(1e-4, now);
+			gain.gain.exponentialRampToValueAtTime(.12, now + .02);
+			gain.gain.exponentialRampToValueAtTime(1e-4, now + .18 + index * .12);
+			osc.connect(gain).connect(ctx.destination);
+			osc.start(now + index * .1);
+			osc.stop(now + .22 + index * .12);
+		});
+		window.setTimeout(() => void ctx.close(), 1200);
+	} catch {}
+}
 async function readRegister() {
-	let master = null;
+	let server = null;
 	try {
-		master = await readMaster();
+		server = await readMaster();
 	} catch {
-		master = null;
+		server = null;
 	}
-	const published = await publishedBook();
-	const books = [master, published].filter((book) => Boolean(book?.lots?.length));
-	books.sort((left, right) => {
-		const bySaved = String(right.saved ?? "").localeCompare(String(left.saved ?? ""));
-		if (bySaved) return bySaved;
-		return bookRichness(right.lots) - bookRichness(left.lots);
-	});
-	return books[0] ?? null;
-}
-async function pushMaster(lots) {
-	rememberLots(lots);
-	reportSync("saving");
-	if (!await hostUp()) {
-		reportSync("offline");
-		return false;
-	}
-	try {
-		await writeMaster({ data: masterPayload(lots) });
-		reportSync("synced");
-		try {
-			localStorage.setItem(STORAGE_AT, (/* @__PURE__ */ new Date()).toISOString());
-			localStorage.removeItem(DIRTY_KEY);
-		} catch {}
-		return true;
-	} catch {
-		reportSync("offline");
-		return false;
-	}
-}
-function queueMaster(lots) {
-	window.clearTimeout(masterTimer);
-	masterTimer = window.setTimeout(() => {
-		pushMaster(lots);
-	}, 400);
+	if (server?.lots?.length) return server;
+	return sharedBook();
 }
 function loadLots() {
 	try {
@@ -7287,6 +8170,7 @@ function loadLots() {
 				noticeFile: next.noticeFile?.data ? next.noticeFile : null,
 				rentInc2026: next.rentInc2026 ?? "",
 				rentInc2027: next.rentInc2027 ?? "",
+				rentHistory: Array.isArray(next.rentHistory) ? next.rentHistory : lot.rentHistory ?? [],
 				social4: next.social4 || (lot.id === "8" ? "4821" : "")
 			});
 		});
@@ -7294,13 +8178,25 @@ function loadLots() {
 		return LOTS.map(withEmptyMow);
 	}
 }
+function printOnce(win, delay = 200) {
+	let printed = false;
+	const go = () => {
+		if (printed || win.closed) return;
+		printed = true;
+		win.focus();
+		win.print();
+	};
+	if (win.document.readyState === "complete") setTimeout(go, delay);
+	else win.onload = () => setTimeout(go, delay);
+}
 function printPhoneList(items) {
+	Date.now() + 2e4;
 	const win = window.open("", "_blank");
 	if (!win) return;
 	const rows = items.map((item) => `<tr>
         <td>${escapeHtml(item.lot || "—")}</td>
         <td>${escapeHtml(item.name || "—")}</td>
-        <td>${escapeHtml(item.phone || "—")}</td>
+        <td>${escapeHtml(formatPhone(item.phone) || "—")}</td>
         <td>${escapeHtml([item.address, item.street].filter(Boolean).join(" ") || "—")}</td>
       </tr>`).join("");
 	win.document.open();
@@ -7318,13 +8214,7 @@ function printPhoneList(items) {
     </tbody></table>
   </body></html>`);
 	win.document.close();
-	const go = () => {
-		if (win.closed) return;
-		win.focus();
-		win.print();
-	};
-	win.onload = () => setTimeout(go, 200);
-	setTimeout(go, 500);
+	printOnce(win);
 }
 function printTodo(items) {
 	const win = window.open("", "_blank");
@@ -7356,13 +8246,7 @@ function printTodo(items) {
     ${rows || "<p>Nothing on the list.</p>"}
   </body></html>`);
 	win.document.close();
-	const go = () => {
-		if (win.closed) return;
-		win.focus();
-		win.print();
-	};
-	win.onload = () => setTimeout(go, 200);
-	setTimeout(go, 500);
+	printOnce(win);
 }
 var MAP_PRINT_CSS = `
   :root { color-scheme: light; --color-ink: #1c1916; --color-paper: #ffffff; --color-bg: #ffffff; }
@@ -7371,7 +8255,8 @@ var MAP_PRINT_CSS = `
   svg { width: 100% !important; height: auto !important; max-height: none !important; display: block; background: #fff !important; }
   svg text, .street-label { font-family: "Avenir Next", "Segoe UI", sans-serif; fill: #1c1916 !important; }
   .lot rect, .lot polygon { fill: #f6f3ec; stroke: #000; stroke-width: 1.9; }
-  .lot.occupied rect, .lot.occupied polygon { fill: rgb(40 175 80 / 14%); }
+  .lot.occupied rect, .lot.occupied polygon { fill: #dde6dc; }
+  .lot.renter rect, .lot.renter polygon { fill: #c9dac9; }
   .lot.empty rect, .lot.empty polygon { fill: #b5b5b5; }
   .lot.open rect, .lot.open polygon { fill: #fff; }
   .lot.notes rect, .lot.notes polygon { fill: #fff200; }
@@ -7384,8 +8269,7 @@ var MAP_PRINT_CSS = `
   .landmark rect { fill: transparent; stroke: #2a2622; stroke-width: 1.5; }
   .landmark.plant rect { fill: rgb(122 74 32 / 35%); }
   .road { fill: transparent; stroke: #2a2622; stroke-width: 1.15; }
-  .camera-hit { display: none; }
-  .map-camera > rect { fill: #111; }
+  .map-camera, .camera-cone, .camera-hit, .alarm-light { display: none !important; }
   * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 `;
 function mapMarkup(id) {
@@ -7421,19 +8305,14 @@ function openMapPrint(title, body, page) {
 	win.document.open();
 	win.document.write(html);
 	win.document.close();
-	let printed = false;
-	const go = () => {
-		if (printed || win.closed) return;
-		printed = true;
-		win.focus();
-		win.print();
-	};
-	if (win.document.readyState === "complete") setTimeout(go, 200);
-	else win.onload = () => setTimeout(go, 200);
+	printOnce(win);
 }
+var printCache = /* @__PURE__ */ new Map();
 function printMap(id) {
-	const svg = mapMarkup(id);
+	const key = String(id);
+	const svg = mapMarkup(id) || printCache.get(key) || "";
 	if (!svg) return;
+	printCache.set(key, svg);
 	openMapPrint(SHEET_COPY[id].title, `<h1>${escapeHtml(SHEET_COPY[id].title)}</h1>${svg}`, id === 3 ? "portrait" : "landscape");
 }
 function escapeHtml(value) {
@@ -7448,7 +8327,7 @@ function prettyDate(value) {
 	});
 }
 function noteIsToday(text) {
-	const raw = text.trim();
+	const raw = (text ?? "").trim();
 	if (!raw) return false;
 	if (/\btoday\b/i.test(raw)) return true;
 	const now = /* @__PURE__ */ new Date();
@@ -7511,6 +8390,38 @@ function saveNoticeForm(kind, file) {
 	} catch {}
 	return next;
 }
+function printIncreaseLetter(lot) {
+	const win = window.open("", "_blank");
+	if (!win) return;
+	const current = lot.rent?.trim() || "the current rent";
+	const next = lot.rentInc2026?.trim();
+	const later = lot.rentInc2027?.trim();
+	const lines = [next ? `Starting August 1, 2026, the monthly rent will be ${next}.` : "", later ? `Starting August 1, 2027, the monthly rent will be ${later}.` : ""].filter(Boolean).join("\n\n");
+	win.document.open();
+	win.document.write(`<!doctype html><html><head><title>Rent increase · Lot ${escapeHtml(lot.lot)}</title><style>
+    @page { size: letter; margin: 0.75in; }
+    body { margin: 0; color: #1c1916; font: 16px/1.45 Georgia, serif; }
+    h1 { margin: 0 0 4px; font-size: 18px; letter-spacing: 0.08em; text-transform: uppercase; }
+    .date, .who { margin: 24px 0; }
+    h2 { margin: 0 0 12px; font-size: 16px; letter-spacing: 0.12em; text-transform: uppercase; }
+    p { margin: 0 0 12px; white-space: pre-wrap; }
+  </style></head><body>
+    <h1>Magnolia Central of Florida Estates</h1>
+    <p class="date">${escapeHtml((/* @__PURE__ */ new Date()).toLocaleDateString("en-US", {
+		month: "long",
+		day: "numeric",
+		year: "numeric"
+	}))}</p>
+    <p class="who">${escapeHtml(displayName(lot))}<br>${escapeHtml(`${lot.address} ${lot.street}`.trim())}<br>Lot ${escapeHtml(lot.lot)}</p>
+    <h2>Rent increase notice</h2>
+    <p>This is notice that the rent for your home will change.</p>
+    <p>Current rent: ${escapeHtml(current)}</p>
+    <p>${escapeHtml(lines || "A new rent amount has not been entered yet.")}</p>
+    <p>Please contact the office if you have a question.</p>
+  </body></html>`);
+	win.document.close();
+	printOnce(win, 250);
+}
 function printNotice(lot, kind = "other") {
 	const win = window.open("", "_blank");
 	if (!win) return;
@@ -7537,13 +8448,7 @@ function printNotice(lot, kind = "other") {
     ${attached}
   </body></html>`);
 	win.document.close();
-	const go = () => {
-		if (win.closed) return;
-		win.focus();
-		win.print();
-	};
-	win.onload = () => setTimeout(go, 250);
-	setTimeout(go, 600);
+	printOnce(win, 250);
 }
 var EXPORT_COLUMNS = [
 	{
@@ -7843,7 +8748,15 @@ var APP_KEY_PREFIXES = [
 	"photo-",
 	"shutoff-"
 ];
+var LOCAL_ONLY_KEYS = /* @__PURE__ */ new Set([
+	"magnolia-theme",
+	"magnolia-last-map",
+	"magnolia-session",
+	"magnolia-remember",
+	"magnolia-landlord-pass"
+]);
 function isAppKey(key) {
+	if (LOCAL_ONLY_KEYS.has(key)) return false;
 	return APP_KEY_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
 function collectStore() {
@@ -7880,12 +8793,14 @@ async function downloadEverything(lots) {
 	} catch {}
 	const blob = new Blob([JSON.stringify({
 		...payload,
-		lots
+		lots,
+		kind: "magnolia-backup",
+		count: lots.length
 	})], { type: "application/json" });
 	const url = URL.createObjectURL(blob);
 	const link = document.createElement("a");
 	link.href = url;
-	link.download = "magnolia-backup.json";
+	link.download = `magnolia-backup-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.json`;
 	link.click();
 	URL.revokeObjectURL(url);
 }
@@ -8520,6 +9435,29 @@ function BusinessBoard({ lots }) {
 		link.click();
 		URL.revokeObjectURL(url);
 	}
+	const month = (/* @__PURE__ */ new Date()).toISOString().slice(0, 7);
+	const expiring = lots.flatMap((lot) => {
+		const rows = [];
+		if ((lot.leaseEnd ?? "").startsWith(month)) rows.push({
+			id: lot.id + "-lease",
+			lot: `Lot ${lot.lot}`,
+			what: "Lease",
+			date: lot.leaseEnd ?? ""
+		});
+		if ((lot.homeInsDate ?? "").startsWith(month)) rows.push({
+			id: lot.id + "-ins",
+			lot: `Lot ${lot.lot}`,
+			what: "Insurance",
+			date: lot.homeInsDate ?? ""
+		});
+		for (const stay of lot.history ?? []) if ((stay.depositDue ?? "").startsWith(month) && stay.depositChoice !== "Return" && stay.depositChoice !== "Keep") rows.push({
+			id: lot.id + "-dep-" + stay.depositDue,
+			lot: `Lot ${lot.lot}`,
+			what: `Deposit · ${stay.name || "Former tenant"}`,
+			date: stay.depositDue ?? ""
+		});
+		return rows;
+	});
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 		className: "business-board",
 		children: [
@@ -8533,7 +9471,7 @@ function BusinessBoard({ lots }) {
 						children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Overdue" }),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: overdue.length }),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: "Past due · incomplete" })
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: "Past due" })
 						]
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
@@ -8543,7 +9481,7 @@ function BusinessBoard({ lots }) {
 						children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Due in 30 days" }),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: upcoming.length }),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: "Upcoming deadlines" })
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: "Upcoming" })
 						]
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
@@ -8553,7 +9491,7 @@ function BusinessBoard({ lots }) {
 						children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Follow-up due" }),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: followUpsDue.length }),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: "Check on the next action" })
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: "Next action" })
 						]
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
@@ -8563,7 +9501,15 @@ function BusinessBoard({ lots }) {
 						children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Open title work" }),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: active.filter((task) => task.category === "Title work").length }),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: "Transfers and documents" })
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: "Transfers" })
+						]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "business-metric",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Expiring this month" }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: expiring.length }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: expiring.length ? expiring.slice(0, 3).map((item) => `${item.lot} ${item.what}`).join(" · ") : "None" })
 						]
 					})
 				]
@@ -9001,19 +9947,55 @@ function eraseTaskSticky(id) {
 	localStorage.setItem(TASK_STICKY_KEY, JSON.stringify(all));
 }
 var STICKY_COLORS = [
-	"rgba(240, 130, 0, 0.76)",
-	"rgba(170, 255, 0, 0.7)",
-	"rgba(70, 160, 255, 0.62)",
-	"rgba(255, 64, 64, 0.55)",
-	"rgba(255, 230, 40, 0.75)"
+	"#f08200",
+	"#c6f000",
+	"#46a0ff",
+	"#ff4040",
+	"#ffe628"
 ];
+var STICKY_SOLID = {
+	"rgba(240, 130, 0, 0.76)": "#f08200",
+	"rgba(170, 255, 0, 0.7)": "#c6f000",
+	"rgba(70, 160, 255, 0.62)": "#46a0ff",
+	"rgba(255, 64, 64, 0.55)": "#ff4040",
+	"rgba(255, 230, 40, 0.75)": "#ffe628"
+};
+function solidSticky(color) {
+	if (!color) return "#ffe628";
+	return STICKY_SOLID[color] ?? color;
+}
 var MESSAGE_INK = {
 	"rgba(240, 130, 0, 0.76)": "#9a3e00",
 	"rgba(170, 255, 0, 0.7)": "#2f5c00",
 	"rgba(70, 160, 255, 0.62)": "#0d47a1",
 	"rgba(255, 64, 64, 0.55)": "#9b1c1c",
-	"rgba(255, 230, 40, 0.75)": "#6b4e00"
+	"rgba(255, 230, 40, 0.75)": "#6b4e00",
+	"#f08200": "#9a3e00",
+	"#c6f000": "#2f5c00",
+	"#46a0ff": "#0d47a1",
+	"#ff4040": "#9b1c1c",
+	"#ffe628": "#6b4e00"
 };
+function needsWash(lot) {
+	if (lot.pressureWash === "Needs") return true;
+	const date = lot.washDate?.slice(0, 10) ?? "";
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+	const then = /* @__PURE__ */ new Date(`${date}T00:00:00`);
+	const due = new Date(then);
+	due.setMonth(due.getMonth() + 6);
+	return due.getTime() <= Date.now();
+}
+function messageStamp(note) {
+	const raw = note.when || (note.id.startsWith("board-") ? note.id.slice(6) : "");
+	const date = new Date(raw);
+	if (Number.isNaN(date.getTime())) return "";
+	return date.toLocaleString("en-US", {
+		month: "short",
+		day: "numeric",
+		hour: "numeric",
+		minute: "2-digit"
+	});
+}
 function messageInk(color) {
 	return MESSAGE_INK[color] || (/^#|^rgb/.test(color) ? color : "#111");
 }
@@ -9111,6 +10093,17 @@ function MeetingBoard({ lots, onOpen, onSave, resident = false }) {
 	const [messageColor, setMessageColor] = (0, import_react.useState)("#111");
 	const [colorOpen, setColorOpen] = (0, import_react.useState)(false);
 	const [messageColorOpen, setMessageColorOpen] = (0, import_react.useState)(false);
+	const [boardBox, setBoardBox] = (0, import_react.useState)(() => {
+		if (typeof window === "undefined") return null;
+		try {
+			const saved = JSON.parse(localStorage.getItem("magnolia-resize-board") ?? "");
+			if (saved.w && saved.h) return {
+				w: saved.w,
+				h: saved.h
+			};
+		} catch {}
+		return null;
+	});
 	const composeDrag = (0, import_react.useRef)(null);
 	const [when, setWhen] = (0, import_react.useState)("");
 	const [ready, setReady] = (0, import_react.useState)(false);
@@ -9235,7 +10228,7 @@ function MeetingBoard({ lots, onOpen, onSave, resident = false }) {
 				id: `board-${Date.now()}`,
 				kind,
 				text: body,
-				when: kind === "reminder" ? when : "",
+				when: kind === "reminder" ? when : (/* @__PURE__ */ new Date()).toISOString(),
 				color: kind === "message" ? messageColor : STICKY_COLORS[current.length % STICKY_COLORS.length],
 				x: kind === "sticky" ? 12 + stickiesNow % 4 * 176 : void 0,
 				y: kind === "sticky" ? 12 : void 0
@@ -9352,12 +10345,19 @@ function MeetingBoard({ lots, onOpen, onSave, resident = false }) {
 		children: [
 			resident && emergencies.length ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
 				className: "meeting-alert",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", { children: "Emergency" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", { children: emergencies.map((note) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("li", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: note.text.replace(/^EMERGENCY:\s*/, "") }), note.when ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("time", { children: new Date(note.when).toLocaleString() }) : null] }, note.id)) })]
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", { children: "Emergency" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", { children: emergencies.map((note) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("li", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: note.text.replace(/^EMERGENCY:\s*/, "") }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", {
+					className: "message-stamp",
+					children: messageStamp(note)
+				})] }, note.id)) })]
 			}) : null,
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: "meeting-main",
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "meeting-tiles",
+					style: boardBox ? {
+						["--board-w"]: `${boardBox.w}px`,
+						["--board-h"]: `${boardBox.h}px`
+					} : void 0,
 					children: [
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
 							className: dropHint === "board:meeting" ? "meeting-tile bulletin-tile drop-ready" : "meeting-tile bulletin-tile",
@@ -9369,15 +10369,16 @@ function MeetingBoard({ lots, onOpen, onSave, resident = false }) {
 									children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 										className: composeDrag.current?.live ? "compose-sticky-wrap is-dragging" : "compose-sticky-wrap",
 										style: composeDrag.current?.live ? {
-											background: stickyColor,
+											background: solidSticky(stickyColor),
 											position: "fixed",
 											left: composeDrag.current.x,
 											top: composeDrag.current.y,
 											width: composeDrag.current.w,
 											zIndex: 80
-										} : { background: stickyColor },
+										} : { background: solidSticky(stickyColor) },
 										onPointerDown: (event) => {
-											if (event.target.closest("button") || !stickyText.trim()) return;
+											const target = event.target;
+											if (target.closest("button") || target.closest("textarea") || !stickyText.trim()) return;
 											const rect = event.currentTarget.getBoundingClientRect();
 											composeDrag.current = {
 												dx: event.clientX - rect.left,
@@ -9499,14 +10500,15 @@ function MeetingBoard({ lots, onOpen, onSave, resident = false }) {
 									return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("article", {
 										className: dragging === note.id ? "sticky is-dragging" : "sticky",
 										style: {
-											background: note.color,
+											background: solidSticky(note.color),
 											position: live ? "fixed" : "absolute",
 											left: spot.x,
 											top: spot.y,
 											zIndex: live ? 80 : 5
 										},
 										onPointerDown: (event) => {
-											if (event.target.closest("button")) return;
+											const target = event.target;
+											if (target.closest("button") || target.closest("p")) return;
 											const rect = event.currentTarget.getBoundingClientRect();
 											drag.current = {
 												id: note.id,
@@ -9573,6 +10575,40 @@ function MeetingBoard({ lots, onOpen, onSave, resident = false }) {
 											children: "×"
 										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: note.text })]
 									}, note.id);
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									className: "board-resize",
+									"aria-label": "Resize meeting board",
+									onPointerDown: (event) => {
+										const grid = event.currentTarget.closest(".meeting-tiles");
+										const tile = event.currentTarget.closest(".bulletin-tile");
+										if (!grid || !tile) return;
+										event.preventDefault();
+										event.stopPropagation();
+										const rect = tile.getBoundingClientRect();
+										const bounds = grid.getBoundingClientRect();
+										const startX = event.clientX;
+										const startY = event.clientY;
+										const startW = rect.width;
+										const startH = rect.height;
+										const size = (x, y) => ({
+											w: Math.round(Math.max(220, Math.min(bounds.width - 180, startW + x - startX))),
+											h: Math.round(Math.max(160, Math.min(bounds.height - 160, startH + y - startY)))
+										});
+										const move = (e) => setBoardBox(size(e.clientX, e.clientY));
+										const up = (e) => {
+											window.removeEventListener("pointermove", move);
+											window.removeEventListener("pointerup", up);
+											const next = size(e.clientX, e.clientY);
+											setBoardBox(next);
+											try {
+												localStorage.setItem("magnolia-resize-board", JSON.stringify(next));
+											} catch {}
+										};
+										window.addEventListener("pointermove", move);
+										window.addEventListener("pointerup", up);
+									}
 								})
 							]
 						}),
@@ -9591,19 +10627,28 @@ function MeetingBoard({ lots, onOpen, onSave, resident = false }) {
 								}),
 								chat.length ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", {
 									className: "meeting-messages",
-									children: (messagesOpen ? chat : chat.slice(0, 2)).map((note, index) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("li", {
+									children: (messagesOpen ? chat : chat.slice(0, 2)).map((note) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("li", {
 										"data-message-id": note.id,
 										className: dropHint === `message:${note.id}` ? "drop-ready" : "",
 										children: [
-											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
-												index === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", { children: "Latest" }) : index === 1 ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", { children: "Previous" }) : null,
-												" ",
-												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-													className: "message-ink",
-													style: { color: messageInk(note.color) },
-													children: note.text
-												})
-											] }),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+												className: "message-line",
+												children: [
+													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+														className: "message-ink",
+														style: { color: messageInk(note.color) },
+														children: note.text
+													}),
+													note.when?.slice(0, 10) === dayStamp() ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", {
+														className: "today-pill",
+														children: "Today"
+													}) : null,
+													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", {
+														className: "message-stamp",
+														children: messageStamp(note)
+													})
+												]
+											}) }),
 											/* @__PURE__ */ (0, import_jsx_runtime.jsx)(PinMarks, {
 												notes,
 												pin: `message:${note.id}`,
@@ -9863,14 +10908,15 @@ function MeetingBoard({ lots, onOpen, onSave, resident = false }) {
 				return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("article", {
 					className: dragging === note.id ? "sticky is-dragging" : "sticky",
 					style: {
-						background: note.color,
+						background: solidSticky(note.color),
 						position: "fixed",
 						left: spot.x,
 						top: spot.y,
 						zIndex: live ? 80 : 30
 					},
 					onPointerDown: (event) => {
-						if (event.target.closest("button")) return;
+						const target = event.target;
+						if (target.closest("button") || target.closest("p")) return;
 						const rect = event.currentTarget.getBoundingClientRect();
 						drag.current = {
 							id: note.id,
@@ -10075,7 +11121,11 @@ function BillsBoard({ onChange, children }) {
 					return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("article", {
 						className: "bill-row " + tone,
 						children: [
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", { children: bill.name }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								"aria-label": "Expense name",
+								value: bill.name,
+								onChange: (event) => update(bill.id, { name: event.target.value })
+							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: ["Amount", /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 								inputMode: "decimal",
 								value: bill.amount,
@@ -10094,6 +11144,17 @@ function BillsBoard({ onChange, children }) {
 						]
 					}, bill.id);
 				})
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+				className: "business-primary",
+				type: "button",
+				onClick: () => setBills((current) => [...current, {
+					id: `expense-${Date.now()}`,
+					name: "New expense",
+					amount: "",
+					due: ""
+				}]),
+				children: "Add business expense"
 			})
 		]
 	});
@@ -10276,7 +11337,15 @@ function Home() {
 	const [main, setMain] = (0, import_react.useState)(true);
 	const [walkAll, setWalkAll] = (0, import_react.useState)(false);
 	const [query, setQuery] = (0, import_react.useState)("");
-	const [filter, setFilter] = (0, import_react.useState)([]);
+	const [typed, setTyped] = (0, import_react.useState)("");
+	const [filter, setFilter] = (0, import_react.useState)(() => {
+		try {
+			const raw = JSON.parse(localStorage.getItem("magnolia-filters") ?? "[]");
+			return Array.isArray(raw) ? raw : [];
+		} catch {
+			return [];
+		}
+	});
 	const [selected, setSelected] = (0, import_react.useState)("1");
 	const [view, setView] = (0, import_react.useState)(() => {
 		if (typeof window === "undefined") return "map";
@@ -10315,7 +11384,16 @@ function Home() {
 		document.documentElement.dataset.theme = dark ? "dark" : "light";
 		document.documentElement.style.colorScheme = dark ? "dark" : "light";
 	}, [dark]);
-	const [logoSrc, setLogoSrc] = (0, import_react.useState)(() => typeof window === "undefined" ? "/logo.jpg" : localStorage.getItem("magnolia-logo") || "/logo.jpg");
+	const [logoSrc, setLogoSrc] = (0, import_react.useState)(() => {
+		if (typeof window === "undefined") return "/logo.jpg";
+		try {
+			if (localStorage.getItem("magnolia-logo-v") !== "trailer") {
+				localStorage.removeItem("magnolia-logo");
+				localStorage.setItem("magnolia-logo-v", "trailer");
+			}
+		} catch {}
+		return localStorage.getItem("magnolia-logo") || "/logo.jpg";
+	});
 	const logoRef = (0, import_react.useRef)(null);
 	const [device, setDevice] = (0, import_react.useState)(null);
 	const [deviceUrl, setDeviceUrl] = (0, import_react.useState)("");
@@ -10323,11 +11401,26 @@ function Home() {
 	const [mapsOpen, setMapsOpen] = (0, import_react.useState)(false);
 	const [filtersOpen, setFiltersOpen] = (0, import_react.useState)(false);
 	const [dataOpen, setDataOpen] = (0, import_react.useState)(false);
+	const [backupOpen, setBackupOpen] = (0, import_react.useState)(false);
+	const [navOpen, setNavOpen] = (0, import_react.useState)(false);
+	const [settingsOpen, setSettingsOpen] = (0, import_react.useState)(false);
+	const [nav, setNav] = (0, import_react.useState)(loadNav);
 	const [maintTab, setMaintTab] = (0, import_react.useState)("work");
 	const [versions, setVersions] = (0, import_react.useState)(null);
+	const [remoteAsk, setRemoteAsk] = (0, import_react.useState)(null);
+	const [remoteLines, setRemoteLines] = (0, import_react.useState)([]);
+	const localSaved = (0, import_react.useRef)("");
+	const seenRemote = (0, import_react.useRef)("");
 	const [qbNote, setQbNote] = (0, import_react.useState)("");
 	const [syncState, setSyncState] = (0, import_react.useState)("local");
+	const [hardState, setHardState] = (0, import_react.useState)("none");
+	const [hardAt, setHardAt] = (0, import_react.useState)("");
+	(0, import_react.useEffect)(() => {
+		if (hardState === "saved" || hardState === "loaded") playNotice("ok");
+		if (hardState === "failed") playNotice("bad");
+	}, [hardState]);
 	const [lots, setLots] = (0, import_react.useState)([]);
+	const stickyIds = (0, import_react.useMemo)(() => new Set(lots.filter((lot) => lot.stickies?.length).map((lot) => lot.id)), [lots]);
 	const financePaint = (0, import_react.useMemo)(() => financeView && showMoney ? buildFinancialPaint(lots, financeMetric) : void 0, [
 		financeView,
 		showMoney,
@@ -10337,10 +11430,49 @@ function Home() {
 	const [hydrated, setHydrated] = (0, import_react.useState)(false);
 	const hydratedRef = (0, import_react.useRef)(false);
 	const dirtyRef = (0, import_react.useRef)(false);
+	const editSeq = (0, import_react.useRef)(0);
+	const undoRef = (0, import_react.useRef)([]);
+	const [canUndo, setCanUndo] = (0, import_react.useState)(false);
+	const [savedLot, setSavedLot] = (0, import_react.useState)("");
+	const [seenMaps, setSeenMaps] = (0, import_react.useState)([1]);
 	const masterReady = (0, import_react.useRef)(false);
 	const mapReady = (0, import_react.useRef)(false);
 	(0, import_react.useEffect)(() => {
+		const timer = window.setTimeout(() => setQuery(typed), 250);
+		return () => window.clearTimeout(timer);
+	}, [typed]);
+	(0, import_react.useEffect)(() => {
+		try {
+			localStorage.setItem("magnolia-filters", JSON.stringify(filter));
+		} catch {}
+	}, [filter]);
+	(0, import_react.useEffect)(() => {
 		const onKey = (event) => {
+			if (event.altKey && event.key.toLowerCase() === "s") {
+				event.preventDefault();
+				saveNow();
+				return;
+			}
+			if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+				event.preventDefault();
+				undoLot();
+				return;
+			}
+			if (event.altKey && event.key.toLowerCase() === "j") {
+				event.preventDefault();
+				document.querySelector(".search")?.focus();
+				return;
+			}
+			if (event.altKey && event.key.toLowerCase() === "k") {
+				event.preventDefault();
+				stepLot(-1);
+				return;
+			}
+			if (event.altKey && event.key.toLowerCase() === "l") {
+				event.preventDefault();
+				stepLot(1);
+				return;
+			}
 			const tag = event.target?.tagName;
 			if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
 			const jump = manager ? {
@@ -10361,13 +11493,21 @@ function Home() {
 				i: "inventory"
 			};
 			if (event.key === "?" || event.shiftKey && event.key === "/") {
-				window.alert("Shortcuts: H Home, M Map, T To-Do, W Mow, F Financial, B Business, G Meeting, R Register, P Treatment Plant, I Inventory, J/K step lots, Enter open, Escape close.");
+				window.alert("Shortcuts: Alt+J search, Alt+S save, Alt+K left, Alt+L right, H Home, M Map, T To-Do, W Mow, F Financial, B Business, G Meeting, R Register, P Treatment Plant, I Inventory, J/K step lots, Enter open, Escape close.");
 				return;
 			}
 			if (event.key.toLowerCase() === "f" && !manager) {
 				setView("map");
 				setMain(true);
 				setFinanceView(true);
+				return;
+			}
+			if (event.key.toLowerCase() === "j") {
+				stepLot(1);
+				return;
+			}
+			if (event.key.toLowerCase() === "k") {
+				stepLot(-1);
 				return;
 			}
 			const next = jump[event.key.toLowerCase()];
@@ -10423,41 +11563,21 @@ function Home() {
 	(0, import_react.useEffect)(() => {
 		let cancel = false;
 		(async () => {
-			const local = loadLots();
-			let next = local;
+			let next = loadLots();
 			let master = null;
 			try {
-				master = await readRegister();
-				let dirty = false;
-				try {
-					dirty = localStorage.getItem(DIRTY_KEY) === "1";
-				} catch {
-					dirty = false;
-				}
-				if (master?.lots?.length && !dirty) {
+				master = await sharedBook() ?? await readRegister();
+				if (master?.lots?.length) {
 					if (master.store) restoreStore(master.store);
 					next = master.lots.map((lot) => withEmptyMow(lot));
+					try {
+						localStorage.removeItem(DIRTY_KEY);
+					} catch {}
 					rememberLots(next, master.saved);
-				} else if (master?.lots?.length && dirty) {
-					const byId = new Map(master.lots.map((lot) => [lot.id, lot]));
-					const blank = (value) => value == null || value === "" || Array.isArray(value) && value.length === 0;
-					next = local.map((lot) => {
-						const prev = byId.get(lot.id) ?? {};
-						const merged = {
-							...prev,
-							...lot,
-							id: lot.id
-						};
-						for (const key of Object.keys(prev)) if (blank(merged[key]) && !blank(prev[key])) merged[key] = prev[key];
-						if (!lot.name.trim() && prev.name?.trim()) {
-							merged.name = prev.name;
-							if (lot.status === "Empty" && prev.status && prev.status !== "Empty") merged.status = prev.status;
-						}
-						return withEmptyMow(merged);
-					});
-				} else await pushMaster(local);
+				}
 			} catch {}
 			if (cancel) return;
+			if (master?.saved) localSaved.current = master.saved;
 			setLots(next);
 			if (localStorage.getItem(DIRTY_KEY) !== "1" && master?.saved) rememberLots(next, master.saved);
 			masterReady.current = true;
@@ -10479,43 +11599,140 @@ function Home() {
 	lotsRef.current = lots;
 	const skipSync = (0, import_react.useRef)(true);
 	(0, import_react.useEffect)(() => {
-		if (!hydrated || !masterReady.current) return;
-		if (skipSync.current) {
-			skipSync.current = false;
-			return;
-		}
-		const id = window.setTimeout(() => {
-			rememberLots(lotsRef.current);
-			queueMaster(lotsRef.current);
-		}, 300);
-		return () => window.clearTimeout(id);
-	}, [lots, hydrated]);
-	(0, import_react.useEffect)(() => {
-		if (!hydrated || !masterReady.current) return;
-		const flush = () => {
-			pushMaster(lotsRef.current);
-		};
-		const beat = window.setInterval(flush, 2e4);
-		window.addEventListener("pagehide", flush);
-		window.addEventListener("online", flush);
-		return () => {
-			window.clearInterval(beat);
-			window.removeEventListener("pagehide", flush);
-			window.removeEventListener("online", flush);
-		};
-	}, [hydrated]);
-	(0, import_react.useEffect)(() => {
 		const listen = (state) => setSyncState(state);
 		syncListeners.add(listen);
-		if ("serviceWorker" in navigator) navigator.serviceWorker.register("/magnolia-offline.js").catch(() => {});
+		if ("serviceWorker" in navigator) {
+			const shell = "magnolia-shell-v5";
+			if (localStorage.getItem("magnolia-shell") !== shell) {
+				navigator.serviceWorker.getRegistrations().then(async (regs) => {
+					await Promise.all(regs.map((reg) => reg.unregister()));
+					if ("caches" in window) {
+						const keys = await caches.keys();
+						await Promise.all(keys.map((key) => caches.delete(key)));
+					}
+					localStorage.setItem("magnolia-shell", shell);
+					window.location.reload();
+				}).catch(() => {});
+				return;
+			}
+			navigator.serviceWorker.register("/magnolia-offline.js", { updateViaCache: "none" }).then((reg) => {
+				reg.update();
+			}).catch(() => {});
+		}
 		return () => {
 			syncListeners.delete(listen);
 		};
 	}, []);
+	(0, import_react.useEffect)(() => {
+		if (!hydrated || residentId) return;
+		let cancel = false;
+		const look = async () => {
+			if (document.activeElement && [
+				"INPUT",
+				"TEXTAREA",
+				"SELECT"
+			].includes(document.activeElement.tagName) || dirtyRef.current) return;
+			const remote = await officeBook();
+			if (cancel || !remote?.saved || !remote.lots?.length) return;
+			if (remote.saved <= localSaved.current || remote.saved === seenRemote.current) return;
+			if (Date.now() < ownSaveUntil || dirtyRef.current) return;
+			const lines = changedLots(lotsRef.current, remote.lots);
+			seenRemote.current = remote.saved;
+			if (!lines.length) {
+				localSaved.current = remote.saved;
+				return;
+			}
+			setRemoteLines(lines);
+			setRemoteAsk(remote);
+			playNotice("ok");
+		};
+		look();
+		const beat = window.setInterval(() => {
+			look();
+		}, 5e3);
+		return () => {
+			cancel = true;
+			window.clearInterval(beat);
+		};
+	}, [hydrated, residentId]);
+	function saveNow() {
+		setDataOpen(false);
+		reportSync("saving");
+		setHardState("saving");
+		const book = masterPayload(lotsRef.current, lotsRef.current.map((lot) => lot.id));
+		const seq = editSeq.current;
+		markOwnSave(book.saved);
+		localSaved.current = book.saved;
+		seenRemote.current = book.saved;
+		dirtyRef.current = false;
+		tryTwice(() => writeMaster({ data: {
+			...book,
+			replace: true,
+			role: "landlord",
+			actor: landlordName || "Landlord"
+		} })).then((result) => {
+			if (editSeq.current !== seq) return;
+			localSaved.current = book.saved;
+			seenRemote.current = book.saved;
+			sessionChanged.clear();
+			reportSync("synced");
+			setHardState("saved");
+			setHardAt((/* @__PURE__ */ new Date()).toLocaleTimeString("en-US", {
+				hour: "numeric",
+				minute: "2-digit"
+			}));
+			setQbNote(result?.where === "shared" ? "Saved to the shared copy." : "Saved on this computer only.");
+		}).catch((err) => {
+			if (editSeq.current === seq) dirtyRef.current = true;
+			reportSync("offline");
+			setHardState("failed");
+			setQbNote(friendlyNet(err, "No connection. Your changes are still on this screen."));
+		});
+	}
+	function applyRemote(master) {
+		if (!master.lots?.length) return;
+		if (master.store) restoreStore(master.store);
+		const incoming = master.lots.map((lot) => withEmptyMow(lot));
+		const keep = new Set(sessionChanged);
+		const byId = new Map(incoming.map((lot) => [lot.id, lot]));
+		const next = lotsRef.current.map((lot) => dirtyRef.current && keep.has(lot.id) ? lot : byId.get(lot.id) ?? lot);
+		for (const lot of incoming) if (!next.some((item) => item.id === lot.id)) next.push(lot);
+		try {
+			localStorage.removeItem(DIRTY_KEY);
+		} catch {}
+		sessionChanged.clear();
+		rememberLots(next, master.saved);
+		localSaved.current = master.saved || localSaved.current;
+		seenRemote.current = master.saved || seenRemote.current;
+		skipSync.current = true;
+		setLots(next);
+		setRemoteAsk(null);
+		setRemoteLines([]);
+		setHardState("loaded");
+		setHardAt((/* @__PURE__ */ new Date()).toLocaleTimeString("en-US", {
+			hour: "numeric",
+			minute: "2-digit"
+		}));
+		setQbNote(`Loaded the newer copy. ${next.length} lots.`);
+	}
 	function syncNow() {
 		setDataOpen(false);
-		pushMaster(lotsRef.current).then((ok) => {
-			setQbNote(ok ? "Synced. This copy is on the office computer." : "Saved on this device. The office computer is not reachable. Download everything to take this copy with you.");
+		reportSync("saving");
+		setHardState("saving");
+		(async () => {
+			const master = await tryTwice(() => officeBook());
+			if (!master?.lots?.length) {
+				reportSync("offline");
+				setHardState("failed");
+				setQbNote("No connection. Sync again when you are back online.");
+				return;
+			}
+			applyRemote(master);
+			reportSync("synced");
+		})().catch((err) => {
+			reportSync("offline");
+			setHardState("failed");
+			setQbNote(friendlyNet(err, "No connection. This computer still has its own copy."));
 		});
 	}
 	function saveLot(next) {
@@ -10530,26 +11747,91 @@ function Home() {
 			...draft,
 			homeRent: rentGap(draft.rent, draft.lotRent ?? "", petFee(draft.dogs, draft.cats))
 		} : draft);
+		if (edited.history && edited.history.length > 20) edited.history = edited.history.slice(-20);
+		if (edited.maintLog && edited.maintLog.length > 20) edited.maintLog = edited.maintLog.slice(-20);
 		const detail = lotChangeText(prevLot, edited);
 		if (detail) logAudit("Register", detail, edited.lot);
 		dirtyRef.current = true;
+		editSeq.current += 1;
+		undoRef.current = [...undoRef.current.slice(-19), lotsRef.current];
+		setCanUndo(true);
+		sessionChanged.add(edited.id);
+		if (lotRentChanged) {
+			for (const item of lotsRef.current) if (item.status === "Occupied" && !isOutsideLot(item)) sessionChanged.add(item.id);
+		}
 		setLots((prev) => {
 			const nextLots = prev.map((item) => {
-				if (lotRentChanged && item.status === "Occupied" && !isOutsideLot(item)) return withEmptyMow({
+				if (lotRentChanged && item.status === "Occupied" && !isOutsideLot(item) && item.id !== edited.id) return {
 					...item,
-					...item.id === edited.id ? edited : {},
 					lotRent: edited.lotRent ?? ""
-				});
+				};
 				return item.id === edited.id ? edited : item;
 			});
 			lotsRef.current = nextLots;
-			if (hydratedRef.current) {
-				rememberLots(nextLots);
-				queueMaster(nextLots);
-			}
+			if (hydratedRef.current) rememberLots(nextLots);
 			return nextLots;
 		});
 	}
+	function undoLot() {
+		const prev = undoRef.current.pop();
+		setCanUndo(undoRef.current.length > 0);
+		if (!prev) return;
+		lotsRef.current = prev;
+		dirtyRef.current = true;
+		setLots(prev);
+		rememberLots(prev);
+	}
+	function commitLots() {
+		if (!hydratedRef.current || !dirtyRef.current) return;
+		const seq = editSeq.current;
+		const nextLots = lotsRef.current;
+		const sent = masterPayload(nextLots, [...sessionChanged]);
+		markOwnSave(sent.saved);
+		localSaved.current = sent.saved;
+		seenRemote.current = sent.saved;
+		dirtyRef.current = false;
+		tryTwice(() => writeMaster({ data: {
+			...sent,
+			replace: false,
+			role: manager ? "manager" : residentId ? "resident" : "landlord",
+			actor: managerName || landlordName || "Office",
+			lotId: residentId || void 0,
+			changedIds: [...sessionChanged]
+		} })).then(() => {
+			if (editSeq.current !== seq) return;
+			sessionChanged.clear();
+			setSavedLot(selected ?? "");
+		}).catch(() => {
+			if (editSeq.current === seq) dirtyRef.current = true;
+			setQbNote("No connection. That change is still on this screen.");
+		});
+	}
+	const sheetCache = (0, import_react.useRef)({
+		1: [],
+		2: [],
+		3: []
+	});
+	const sheetLots = (0, import_react.useMemo)(() => {
+		const next = {
+			1: [],
+			2: [],
+			3: []
+		};
+		for (const item of lots) {
+			const id = sheetOf(item.id);
+			if (id) next[id].push(item);
+		}
+		for (const id of [
+			1,
+			2,
+			3
+		]) {
+			const prev = sheetCache.current[id] ?? [];
+			if (prev.length === next[id].length && prev.every((item, index) => item === next[id][index])) next[id] = prev;
+		}
+		sheetCache.current = next;
+		return next;
+	}, [lots]);
 	const visible = (0, import_react.useMemo)(() => {
 		return lots.filter((lot) => (filter.length === 0 || filter.some((item) => matchesFilter(lot, item))) && matches(lot, query));
 	}, [
@@ -10557,6 +11839,10 @@ function Home() {
 		filter,
 		query
 	]);
+	const todoDueToday = (0, import_react.useMemo)(() => {
+		const today = dayStamp();
+		return buildTodo(lots).some((item) => item.date && item.date <= today);
+	}, [lots]);
 	const sig = `${filter.join(",")}|${query}`;
 	const prevSig = (0, import_react.useRef)(sig);
 	(0, import_react.useEffect)(() => {
@@ -10567,27 +11853,35 @@ function Home() {
 		setMatchAt(0);
 		const target = visible[0];
 		setSelected(target.id);
-		const next = sheetOf(target.id);
-		if (next) {
-			setSheet(next);
-			setView("map");
-			setMain(false);
-		} else {
-			setView("register");
-			setRegisterMode((mode) => mode === "homes" ? "short" : mode);
-		}
+		setView("map");
+		setMain(true);
 	}, [
 		sig,
 		query,
 		filter,
 		visible
 	]);
-	function choose(id) {
+	const choose = (0, import_react.useCallback)((id) => {
 		if (vendorId) return;
 		if (residentId && id !== residentId) return;
 		setSelected(id);
-		const index = visible.findIndex((item) => item.id === id);
-		if (index >= 0) setMatchAt(index);
+		setMatchAt(visible.findIndex((item) => item.id === id));
+		window.requestAnimationFrame(() => {
+			document.querySelector(`[data-lot-id="${id}"]`)?.scrollIntoView({
+				block: "center",
+				inline: "center",
+				behavior: "smooth"
+			});
+		});
+	}, [
+		vendorId,
+		residentId,
+		visible
+	]);
+	function openLot(id) {
+		choose(id);
+		setView("map");
+		setMain(true);
 	}
 	(0, import_react.useEffect)(() => {
 		if (!residentId) return;
@@ -10606,42 +11900,10 @@ function Home() {
 		setQuery("");
 		setMapsOpen(false);
 	}, [vendorId]);
-	function queueManagerEdit(next) {
-		const base = lotsRef.current.find((item) => item.id === next.id);
-		if (!base) return;
-		const skip = /* @__PURE__ */ new Set([
-			"id",
-			"managerRequest",
-			"residentRequest",
-			"rent",
-			"lotRent",
-			"homeRent",
-			"rentInc2026",
-			"rentInc2027",
-			"deposit",
-			"balance",
-			"rentDue"
-		]);
-		const patch = {};
-		for (const key of Object.keys(next)) {
-			if (skip.has(key)) continue;
-			if (JSON.stringify(base[key] ?? "") !== JSON.stringify(next[key] ?? "")) patch[key] = next[key];
-		}
-		saveLot({
-			...base,
-			managerRequest: Object.keys(patch).length ? {
-				at: (/* @__PURE__ */ new Date()).toISOString(),
-				patch
-			} : null
-		});
-	}
 	function openLot(id) {
 		choose(id);
-		const next = sheetOf(id);
-		if (next) {
-			setSheet(next);
-			setMain(false);
-		}
+		setView("map");
+		setMain(true);
 	}
 	function stepLot(dir) {
 		const ordered = [...lots].sort((a, b) => Number(a.lot) - Number(b.lot) || a.lot.localeCompare(b.lot));
@@ -10652,13 +11914,13 @@ function Home() {
 		setSelected(target.id);
 		const at = visible.findIndex((item) => item.id === target.id);
 		if (at >= 0) setMatchAt(at);
-		const nextSheet = sheetOf(target.id);
-		if (!nextSheet) return;
-		setSheet(nextSheet);
-		if (main) {
-			setWalkAll(true);
-			setMain(false);
-		}
+		window.requestAnimationFrame(() => {
+			document.querySelector(`[data-lot-id="${target.id}"]`)?.scrollIntoView({
+				block: "center",
+				inline: "center",
+				behavior: "smooth"
+			});
+		});
 	}
 	function showMatch(index) {
 		if (visible.length === 0) return;
@@ -10666,12 +11928,15 @@ function Home() {
 		setMatchAt(at);
 		const target = visible[at];
 		setSelected(target.id);
-		const next = sheetOf(target.id);
-		if (next) {
-			setSheet(next);
-			setView("map");
-			setMain(false);
-		} else setView("register");
+		setView("map");
+		setMain(true);
+		window.requestAnimationFrame(() => {
+			document.querySelector(`[data-lot-id="${target.id}"]`)?.scrollIntoView({
+				block: "center",
+				inline: "center",
+				behavior: "smooth"
+			});
+		});
 	}
 	const visibleIds = (0, import_react.useMemo)(() => new Set(visible.map((lot) => lot.id)), [visible]);
 	const lot = lots.find((item) => item.id === selected) ?? null;
@@ -10695,18 +11960,54 @@ function Home() {
 	const filterLabel = filter.length === 0 ? "" : filter.length === 1 ? filterNames.find(([id]) => id === filter[0])?.[1] ?? "" : `${filter.length} on`;
 	const narrowed = query.trim() !== "" || filter.length > 0;
 	(0, import_react.useEffect)(() => {
-		if (!mapsOpen && !filtersOpen && !dataOpen) return;
+		if (!mapsOpen) return;
+		setSeenMaps([
+			1,
+			2,
+			3
+		]);
+	}, [mapsOpen]);
+	(0, import_react.useEffect)(() => {
+		if (!main || view !== "map") return;
+		const nodes = [
+			1,
+			2,
+			3
+		].map((id) => document.getElementById(`map-${id}`)).filter(Boolean);
+		if (!nodes.length || typeof IntersectionObserver === "undefined") return;
+		const watch = new IntersectionObserver((entries) => {
+			for (const entry of entries) {
+				if (!entry.isIntersecting) continue;
+				const id = Number(entry.target.id.replace("map-", ""));
+				setSeenMaps((prev) => prev.includes(id) ? prev : [...prev, id]);
+			}
+		}, { rootMargin: "240px" });
+		nodes.forEach((node) => watch.observe(node));
+		return () => watch.disconnect();
+	}, [
+		main,
+		view,
+		hydrated
+	]);
+	(0, import_react.useEffect)(() => {
+		if (!mapsOpen && !filtersOpen && !dataOpen && !backupOpen && !navOpen && !settingsOpen) return;
 		const close = (e) => {
 			if (e.target?.closest(".map-slot")) return;
 			setMapsOpen(false);
 			setFiltersOpen(false);
 			setDataOpen(false);
+			setBackupOpen(false);
+			setNavOpen(false);
+			setSettingsOpen(false);
 		};
 		const onKey = (e) => {
 			if (e.key === "Escape") {
 				setMapsOpen(false);
 				setFiltersOpen(false);
 				setDataOpen(false);
+				setBackupOpen(false);
+				setNavOpen(false);
+				setSettingsOpen(false);
 			}
 		};
 		window.addEventListener("mousedown", close);
@@ -10718,7 +12019,10 @@ function Home() {
 	}, [
 		mapsOpen,
 		filtersOpen,
-		dataOpen
+		dataOpen,
+		backupOpen,
+		navOpen,
+		settingsOpen
 	]);
 	if (!session) return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("main", {
 		className: "app login-app",
@@ -10737,6 +12041,51 @@ function Home() {
 		"data-theme": dark ? "dark" : "light",
 		"data-role": session?.role ?? "signed-out",
 		children: [
+			hardState === "saving" || syncState === "saving" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+				className: "load-bar",
+				role: "progressbar",
+				"aria-label": "Working"
+			}) : null,
+			hardState !== "none" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+				className: `save-toast hard-${hardState}`,
+				role: "status",
+				children: hardState === "saving" ? "Working…" : hardState === "saved" ? `Hard copy saved at ${hardAt}` : hardState === "loaded" ? `Hard copy loaded at ${hardAt}` : qbNote || "Could not reach the hard copy. Try again."
+			}) : null,
+			remoteAsk ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "remote-note",
+				role: "status",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+						className: "pet-title",
+						children: "Saved on another computer"
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "Manager edits are already applied. This is the warning." }),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: remoteAsk.saved ? new Date(remoteAsk.saved).toLocaleString("en-US", {
+						month: "short",
+						day: "numeric",
+						hour: "numeric",
+						minute: "2-digit"
+					}) : "Just now" }),
+					remoteLines.map((line) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: line }, line)),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "plant-row",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "button",
+							className: "business-primary",
+							onClick: () => applyRemote(remoteAsk),
+							children: "Load"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "button",
+							className: "business-secondary",
+							onClick: () => {
+								setRemoteAsk(null);
+								setRemoteLines([]);
+							},
+							children: "Dismiss"
+						})]
+					})
+				]
+			}) : null,
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("svg", {
 				className: "icon-defs",
 				width: "0",
@@ -10851,11 +12200,11 @@ function Home() {
 					className: "top-tools",
 					children: [
 						residentId || vendorId ? null : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-							className: "search",
-							value: query,
+							className: query.trim() ? visible.length ? "search is-hit" : "search is-miss" : "search",
+							value: typed,
 							placeholder: "Lot, name, or address",
 							"aria-label": "Search lots",
-							onChange: (e) => setQuery(e.target.value)
+							onChange: (e) => setTyped(e.target.value)
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h1", {
 							className: "brand-mark",
@@ -11093,43 +12442,27 @@ function Home() {
 						role: "tablist",
 						"aria-label": "Sections",
 						children: [
-							showMoney ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [[
-								["home", "Home"],
-								["meeting", "Meeting"],
-								["todo", "To-Do"],
-								["mow", "Mow"],
-								["business", "Business"],
-								["handyman", "Maintenance"],
-								["plant", "Treatment Plant"],
-								["vendors", "Vendors"]
-							].map(([id, label]) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-								className: "tab",
-								type: "button",
-								role: "tab",
-								"data-view": id,
-								"aria-pressed": view === id,
-								onClick: () => {
-									setMapsOpen(false);
-									setFiltersOpen(false);
-									setDataOpen(false);
-									setFinanceView(false);
-									setView(id);
-								},
-								children: label
-							}, id)), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-								className: "tab tab-end",
-								type: "button",
-								role: "tab",
-								"data-view": "register",
-								"aria-pressed": view === "register",
-								onClick: () => {
-									setMapsOpen(false);
-									setFiltersOpen(false);
-									setDataOpen(false);
-									setView("register");
-								},
-								children: "Register"
-							})] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+							showMoney ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_jsx_runtime.Fragment, { children: nav.order.filter((id) => id !== "register" && !nav.hidden.includes(id) && (id !== "business" || showMoney)).map((id) => {
+								const label = NAV_TABS.find(([tab]) => tab === id)?.[1] ?? id;
+								return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									className: "tab",
+									type: "button",
+									role: "tab",
+									"data-view": id,
+									"aria-pressed": view === id,
+									onClick: () => {
+										setMapsOpen(false);
+										setFiltersOpen(false);
+										setDataOpen(false);
+										setFinanceView(false);
+										setView(id);
+									},
+									children: [label, id === "todo" && typeof todoDueToday !== "undefined" && todoDueToday ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", {
+										className: "tab-dot",
+										"aria-label": "Due today"
+									}) : null]
+								}, id);
+							}) }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 									className: "tab",
 									type: "button",
@@ -11142,6 +12475,19 @@ function Home() {
 										setView("mgrtodo");
 									},
 									children: "To-Do"
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									className: "tab",
+									type: "button",
+									role: "tab",
+									"aria-pressed": view === "cameras",
+									onClick: () => {
+										setMapsOpen(false);
+										setFiltersOpen(false);
+										setDataOpen(false);
+										setView("cameras");
+									},
+									children: "Cameras"
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 									className: "tab",
@@ -11191,11 +12537,154 @@ function Home() {
 										setMapsOpen(false);
 										setFiltersOpen(false);
 										setDataOpen(false);
+										setBackupOpen(false);
 										setView("vendors");
 									},
 									children: "Vendors"
 								})
 							] }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "map-slot settings-slot",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									className: "tab",
+									type: "button",
+									"aria-expanded": settingsOpen,
+									onClick: () => {
+										setMapsOpen(false);
+										setFiltersOpen(false);
+										setDataOpen(false);
+										setNavOpen(false);
+										setBackupOpen(false);
+										setSettingsOpen((open) => !open);
+									},
+									children: "Settings ▾"
+								}), settingsOpen ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "map-drop nav-drop",
+									role: "menu",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+											type: "button",
+											onClick: () => {
+												setView("register");
+												setSettingsOpen(false);
+											},
+											children: "Register"
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+											type: "button",
+											onClick: () => {
+												setNavOpen((open) => !open);
+											},
+											children: "Nav"
+										}),
+										navOpen ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+											className: "nav-drop",
+											children: nav.order.map((id, index) => {
+												const label = NAV_TABS.find(([tab]) => tab === id)?.[1] ?? id;
+												const on = !nav.hidden.includes(id);
+												return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: "nav-row",
+													children: [
+														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															disabled: index === 0,
+															onClick: () => setNav((prev) => {
+																const order = [...prev.order];
+																const [item] = order.splice(index, 1);
+																order.splice(index - 1, 0, item);
+																const next = {
+																	...prev,
+																	order
+																};
+																try {
+																	localStorage.setItem(NAV_KEY, JSON.stringify(next));
+																} catch {}
+																return next;
+															}),
+															children: "↑"
+														}),
+														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															disabled: index === nav.order.length - 1,
+															onClick: () => setNav((prev) => {
+																const order = [...prev.order];
+																const [item] = order.splice(index, 1);
+																order.splice(index + 1, 0, item);
+																const next = {
+																	...prev,
+																	order
+																};
+																try {
+																	localStorage.setItem(NAV_KEY, JSON.stringify(next));
+																} catch {}
+																return next;
+															}),
+															children: "↓"
+														}),
+														/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+															type: "checkbox",
+															checked: on,
+															onChange: () => setNav((prev) => {
+																const hidden = on ? [...prev.hidden, id] : prev.hidden.filter((item) => item !== id);
+																const next = {
+																	...prev,
+																	hidden
+																};
+																try {
+																	localStorage.setItem(NAV_KEY, JSON.stringify(next));
+																} catch {}
+																return next;
+															})
+														}), label] })
+													]
+												}, id);
+											})
+										}) : null,
+										manager || showMoney ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+											type: "button",
+											onClick: () => setBackupOpen((open) => !open),
+											children: "Backup"
+										}), backupOpen ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+												type: "button",
+												onClick: () => {
+													undoLot();
+													setBackupOpen(false);
+													setSettingsOpen(false);
+												},
+												disabled: !canUndo,
+												children: "Undo"
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+												type: "button",
+												className: "btn-save",
+												onClick: () => {
+													saveNow();
+													setBackupOpen(false);
+													setSettingsOpen(false);
+												},
+												disabled: hardState === "saving",
+												children: hardState === "saving" ? "Saving…" : "Save"
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+												type: "button",
+												className: "btn-sync",
+												onClick: () => {
+													syncNow();
+													setBackupOpen(false);
+													setSettingsOpen(false);
+												},
+												disabled: hardState === "saving",
+												children: hardState === "saving" ? "Loading…" : "Sync"
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+												className: "sync-status",
+												children: hardState === "saved" ? `Hard copy saved ${hardAt}` : hardState === "loaded" ? `Hard copy loaded ${hardAt}` : hardState === "failed" ? qbNote || "Hard copy failed" : syncState === "synced" ? "Synced to the office computer." : syncState === "offline" ? "Saved on this device." : "Save writes the hard copy. Sync pulls it."
+											})
+										] }) : null] }) : null
+									]
+								}) : null]
+							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 								className: "theme-toggle",
 								type: "button",
@@ -11252,6 +12741,7 @@ function Home() {
 								type: "button",
 								onClick: () => {
 									setFilter([]);
+									setTyped("");
 									setQuery("");
 								},
 								children: "Clear"
@@ -11264,7 +12754,8 @@ function Home() {
 							metric: financeMetric,
 							onMetric: setFinanceMetric
 						}) : legendOn ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { className: "swatch" }), " Occupied"] }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { className: "swatch owner" }), " Owner"] }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { className: "swatch renter" }), " Renter"] }),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { className: "swatch empty" }), " Empty"] }),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { className: "swatch open" }), " Office"] }),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { className: "swatch notes" }), " Issues"] }),
@@ -11276,26 +12767,64 @@ function Home() {
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { className: "swatch leak" }), " Leak"] }),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { className: "swatch roof" }), " Roof"] }),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { className: "swatch maint" }), " Maint"] }),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { className: "swatch eviction" }), " Eviction"] })
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { className: "swatch eviction" }), " Eviction"] }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { className: "swatch lease" }), " Lease"] }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { className: "swatch deposit" }), " Deposit"] })
 						] }) : null, symbols ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 							className: "symbol-key",
 							children: [
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { className: "swatch mow-flag" }),
 								" mow",
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { className: "swatch owe-flag" }),
+								" owe-mow",
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { className: "swatch unmowed-flag" }),
 								" unmowed",
-								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { className: "swatch spray" }),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("svg", {
+									className: "legend-symbol",
+									viewBox: "0 0 16 16",
+									width: "22",
+									height: "22",
+									"aria-hidden": "true",
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SprayMark, {
+										x: 0,
+										y: 0,
+										s: 16
+									})
+								}),
 								" needs wash",
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { className: "swatch sticky-note" }),
 								" sticky",
-								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { className: "swatch key-mark" }),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("svg", {
+									className: "legend-symbol",
+									viewBox: "0 0 16 16",
+									width: "22",
+									height: "22",
+									"aria-hidden": "true",
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyMark, {
+										x: 0,
+										y: 0,
+										s: 16
+									})
+								}),
 								" key",
-								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { className: "swatch guest-mark" }),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("svg", {
+									className: "legend-symbol",
+									viewBox: "0 0 16 16",
+									width: "22",
+									height: "22",
+									"aria-hidden": "true",
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(PersonMark, {
+										x: 0,
+										y: 0,
+										s: 16,
+										fill: "#ff5a00"
+									})
+								}),
 								" guest"
 							]
 						}) : null]
 					}) : null,
-					view === "register" && !manager ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					view === "register" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "data-actions",
 						children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -11345,70 +12874,67 @@ function Home() {
 											className: "sync-status",
 											children: syncState === "synced" ? "Synced to the office computer." : syncState === "saving" ? "Saving…" : syncState === "offline" ? "Saved on this device. Office computer is not reachable." : "Saved on this device."
 										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-											type: "button",
-											onClick: syncNow,
-											children: "Sync"
-										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-											type: "button",
-											onClick: () => {
-												downloadRegister(lots);
-												setDataOpen(false);
-											},
-											children: "Download register"
-										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-											type: "button",
-											onClick: () => {
-												uploadRef.current?.click();
-												setDataOpen(false);
-											},
-											children: "Upload register"
-										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-											type: "button",
-											onClick: () => {
-												downloadEverything(lots);
-												setDataOpen(false);
-											},
-											children: "Download everything"
-										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-											type: "button",
-											onClick: () => {
-												backupRef.current?.click();
-												setDataOpen(false);
-											},
-											children: "Upload everything"
-										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-											type: "button",
-											onClick: () => {
-												quickBooksRef.current?.click();
-												setDataOpen(false);
-											},
-											children: "Import from QuickBooks"
-										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-											type: "button",
-											onClick: () => {
-												setView("audit");
-												setDataOpen(false);
-											},
-											children: "Audit"
-										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-											type: "button",
-											onClick: () => {
-												if (versions) {
-													setVersions(null);
-													return;
-												}
-												listVersions().then((list) => setVersions(list)).catch(() => setVersions([]));
-											},
-											children: "Restore version"
-										}),
+										manager ? null : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+												type: "button",
+												onClick: () => {
+													downloadRegister(lots);
+													setDataOpen(false);
+												},
+												children: "Download register"
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+												type: "button",
+												onClick: () => {
+													uploadRef.current?.click();
+													setDataOpen(false);
+												},
+												children: "Upload register"
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+												type: "button",
+												onClick: () => {
+													downloadEverything(lots);
+													setDataOpen(false);
+												},
+												children: "Download everything"
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+												type: "button",
+												onClick: () => {
+													backupRef.current?.click();
+													setDataOpen(false);
+												},
+												children: "Upload everything"
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+												type: "button",
+												onClick: () => {
+													quickBooksRef.current?.click();
+													setDataOpen(false);
+												},
+												children: "Import from QuickBooks"
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+												type: "button",
+												onClick: () => {
+													setView("audit");
+													setDataOpen(false);
+												},
+												children: "Audit"
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+												type: "button",
+												onClick: () => {
+													if (versions) {
+														setVersions(null);
+														return;
+													}
+													listVersions().then((list) => setVersions(list)).catch(() => setVersions([]));
+												},
+												children: "Restore version"
+											})
+										] }),
 										versions ? versions.length ? versions.map((version) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 											type: "button",
 											onClick: () => {
@@ -11512,22 +13038,21 @@ function Home() {
 				]
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: view === "meeting" || view === "business" || view === "home" || view === "plant" || view === "handyman" || view === "vendors" || view === "audit" || view === "hoa" || vendorId ? "stage stage-full" : "stage",
+				className: view === "meeting" || view === "business" || view === "home" || view === "plant" || view === "cameras" || view === "handyman" || view === "vendors" || view === "audit" || view === "hoa" || vendorId ? "stage stage-full" : "stage",
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
 					className: "map-frame",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-						className: "map-scroll",
-						children: !hydrated ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-							className: "qb-note",
-							children: "Loading saved lots…"
-						}) : view === "home" ? showMoney ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(HomeBoard, {
-							lots,
-							onOpen: (id) => setView(id)
-						}) : null : view === "plant" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(TreatmentPlant, {}) : view === "handyman" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "maint-page",
-							children: [
-								/* @__PURE__ */ (0, import_jsx_runtime.jsx)(LowesShop, {}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "map-scroll",
+							children: !hydrated ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "qb-note",
+								children: "Loading the register…"
+							}) : view === "home" ? showMoney ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(HomeBoard, {
+								lots,
+								onOpen: (id) => setView(id)
+							}) : null : view === "plant" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(TreatmentPlant, {}) : view === "cameras" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(CameraBoard, {}) : view === "handyman" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "maint-page",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 									className: "seg maint-tabs",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 										className: "filter",
@@ -11542,100 +13067,156 @@ function Home() {
 										onClick: () => setMaintTab("inventory"),
 										children: "Inventory"
 									})]
-								}),
-								maintTab === "inventory" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Inventory, {}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(HandymanBoard, { lots })
-							]
-						}) : view === "vendors" ? vendorId ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(VendorPortal, { vendorId }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(VendorDirectory, {}) : view === "audit" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AuditLog, {}) : view === "hoa" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(HoaBoard, {}) : view === "mgrtodo" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ManagerTodo, {
-							lots,
-							onOpen: (id) => {
-								openLot(id);
-								setView("map");
-							}
-						}) : view === "todo" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(TodoBoard, {
-							lots,
-							onOpen: (id) => {
-								if (id.startsWith("vendor-")) {
-									setView("vendors");
-									return;
+								}), maintTab === "inventory" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Inventory, {}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(HandymanBoard, {
+									lots,
+									onOpen: openLot
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LowesShop, {})] })]
+							}) : view === "vendors" ? vendorId ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(VendorPortal, { vendorId }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(VendorDirectory, {}) : view === "audit" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AuditLog, {}) : view === "hoa" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(HoaBoard, {}) : view === "mgrtodo" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ManagerTodo, {
+								lots,
+								onOpen: (id) => {
+									openLot(id);
+									setView("map");
 								}
-								openLot(id);
-							},
-							onSave: saveLot
-						}) : view === "mow" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(MowBoard, {
-							lots,
-							onOpen: openLot
-						}) : view === "increase" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IncreaseBoard, {
-							lots,
-							onOpen: openLot
-						}) : view === "alert" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AlertBoard, {
-							lots,
-							onOpen: openLot
-						}) : view === "business" ? showMoney ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(BusinessBoard, { lots }) : null : view === "meeting" ? showMoney ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(MeetingBoard, {
-							lots,
-							onOpen: openLot,
-							onSave: saveLot,
-							resident: Boolean(residentId)
-						}) : null : view === "register" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RegisterTable, {
-								lots: [...lots].filter((lot) => !isOutsideLot(lot)).sort(parkLotOrder),
-								columns: registerMode === "homes" ? HOME_COLUMNS : registerMode === "full" ? REGISTER_COLUMNS : SHORT_COLUMNS,
-								visibleIds,
-								selected,
-								picked,
-								onPick: (id, on) => setPicked((prev) => {
-									const next = new Set(prev);
-									if (on) next.add(id);
-									else next.delete(id);
-									return next;
+							}) : view === "todo" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(TodoBoard, {
+								lots,
+								onOpen: (id) => {
+									if (id.startsWith("vendor-")) {
+										setView("vendors");
+										return;
+									}
+									openLot(id);
+								},
+								onSave: saveLot,
+								onManager: () => setView("mgrtodo")
+							}) : view === "mow" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(MowBoard, {
+								lots,
+								onOpen: openLot
+							}) : view === "increase" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IncreaseBoard, {
+								lots,
+								onOpen: openLot
+							}) : view === "alert" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AlertBoard, {
+								lots,
+								onOpen: openLot
+							}) : view === "business" ? showMoney ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(BusinessBoard, { lots }) : null : view === "meeting" ? showMoney ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(MeetingBoard, {
+								lots,
+								onOpen: openLot,
+								onSave: saveLot,
+								resident: Boolean(residentId)
+							}) : null : view === "register" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RegisterTable, {
+									lots: [...lots].filter((lot) => !isOutsideLot(lot)).sort(parkLotOrder),
+									columns: registerMode === "homes" ? HOME_COLUMNS : registerMode === "full" ? REGISTER_COLUMNS : SHORT_COLUMNS,
+									visibleIds,
+									selected,
+									picked,
+									onPick: (id, on) => setPicked((prev) => {
+										const next = new Set(prev);
+										if (on) next.add(id);
+										else next.delete(id);
+										return next;
+									}),
+									onPickAll: (ids, on) => setPicked((prev) => {
+										const next = new Set(prev);
+										for (const id of ids) if (on) next.add(id);
+										else next.delete(id);
+										return next;
+									}),
+									onChoose: choose,
+									onSave: saveLot
 								}),
-								onPickAll: (ids, on) => setPicked((prev) => {
-									const next = new Set(prev);
-									for (const id of ids) if (on) next.add(id);
-									else next.delete(id);
-									return next;
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
+									className: "outside-lots-title",
+									children: "Outside Lots"
 								}),
-								onChoose: choose,
-								onSave: saveLot
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-								className: "outside-lots-title",
-								children: "Outside Lots"
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RegisterTable, {
-								lots: [...lots].filter(isOutsideLot).sort(outsideLotOrder),
-								columns: registerMode === "homes" ? HOME_COLUMNS : registerMode === "full" ? REGISTER_COLUMNS : SHORT_COLUMNS,
-								visibleIds,
-								selected,
-								picked,
-								onPick: (id, on) => setPicked((prev) => {
-									const next = new Set(prev);
-									if (on) next.add(id);
-									else next.delete(id);
-									return next;
-								}),
-								onPickAll: (ids, on) => setPicked((prev) => {
-									const next = new Set(prev);
-									for (const id of ids) if (on) next.add(id);
-									else next.delete(id);
-									return next;
-								}),
-								onChoose: choose,
-								onSave: saveLot
-							})
-						] }) : main ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-							className: "map-stack",
-							children: [
-								1,
-								2,
-								3
-							].map((id) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
-								id: `map-${id}`,
-								className: "map-block",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RegisterTable, {
+									lots: [...lots].filter(isOutsideLot).sort(outsideLotOrder),
+									columns: registerMode === "homes" ? HOME_COLUMNS : registerMode === "full" ? REGISTER_COLUMNS : SHORT_COLUMNS,
+									visibleIds,
+									selected,
+									picked,
+									onPick: (id, on) => setPicked((prev) => {
+										const next = new Set(prev);
+										if (on) next.add(id);
+										else next.delete(id);
+										return next;
+									}),
+									onPickAll: (ids, on) => setPicked((prev) => {
+										const next = new Set(prev);
+										for (const id of ids) if (on) next.add(id);
+										else next.delete(id);
+										return next;
+									}),
+									onChoose: choose,
+									onSave: saveLot
+								})
+							] }) : main ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "map-stack",
+								children: [
+									1,
+									2,
+									3
+								].map((id) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
+									id: `map-${id}`,
+									className: "map-block",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "map-head",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "map-title-row",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { children: SHEET_COPY[id].title }), id === 1 && !residentId && !vendorId ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+												className: "legend-hide legend-symbols",
+												type: "button",
+												"aria-pressed": symbols,
+												onClick: () => setSymbols((on) => !on),
+												children: "Symbols"
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+												className: "legend-hide legend-symbols",
+												type: "button",
+												"aria-pressed": legendOn,
+												"aria-label": legendOn ? "Hide legend" : "Show legend",
+												onClick: () => setLegendOn((on) => !on),
+												children: "Legend"
+											})] }) : null]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "map-head-actions",
+											children: [showMoney ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+												className: financeView ? "print-map is-on" : "print-map",
+												type: "button",
+												"aria-pressed": financeView,
+												onClick: () => setFinanceView((on) => !on),
+												children: financeView ? "Map" : "Financial"
+											}) : null, /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+												className: "print-map",
+												type: "button",
+												hidden: Boolean(residentId),
+												onClick: () => printMap(id),
+												children: "Print map"
+											})]
+										})]
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(PlatMap, {
+										sheet: id,
+										query: residentId || vendorId ? "" : query,
+										filter: residentId || vendorId ? [] : filter,
+										selected: vendorId ? null : selected,
+										lots: seenMaps.includes(id) ? sheetLots[id] : EMPTY_LOTS,
+										heat: financePaint,
+										symbols: residentId || vendorId ? false : symbols,
+										hideNames: false,
+										onlyNameId: residentId ?? "",
+										plain: Boolean(vendorId),
+										stickyIds,
+										onSelect: vendorId ? () => {} : choose,
+										onCamera: residentId || vendorId ? void 0 : () => openDevice("office"),
+										onPlantCamera: residentId || vendorId ? void 0 : () => openDevice("plant"),
+										onAlarm: residentId || vendorId ? void 0 : () => openDevice("alarm"),
+										alarmOn
+									})]
+								}, id))
+							}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 									className: "map-head",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 										className: "map-title-row",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { children: SHEET_COPY[id].title }), id === 1 && !residentId && !vendorId ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { children: SHEET_COPY[sheet].title }), sheet === 1 && !residentId && !vendorId ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 											className: "legend-hide legend-symbols",
 											type: "button",
 											"aria-pressed": symbols,
@@ -11661,126 +13242,74 @@ function Home() {
 											className: "print-map",
 											type: "button",
 											hidden: Boolean(residentId),
-											onClick: () => printMap(id),
+											onClick: () => printMap(sheet),
 											children: "Print map"
 										})]
 									})]
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(PlatMap, {
-									sheet: id,
-									query: residentId || vendorId ? "" : query,
-									filter: residentId || vendorId ? [] : filter,
-									selected: vendorId ? null : selected,
-									lots,
-									heat: financePaint,
-									symbols: residentId || vendorId ? false : symbols,
-									hideNames: false,
-									onlyNameId: residentId ?? "",
-									plain: Boolean(vendorId),
-									stickyIds: vendorId ? void 0 : new Set(lots.filter((lot) => lot.stickies?.length).map((lot) => lot.id)),
-									onSelect: vendorId ? () => {} : choose,
-									onCamera: residentId || vendorId ? void 0 : () => openDevice("office"),
-									onPlantCamera: residentId || vendorId ? void 0 : () => openDevice("plant"),
-									onAlarm: residentId || vendorId ? void 0 : () => openDevice("alarm"),
-									alarmOn
-								})]
-							}, id))
-						}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "map-head",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "map-title-row",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { children: SHEET_COPY[sheet].title }), sheet === 1 && !residentId && !vendorId ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-										className: "legend-hide legend-symbols",
-										type: "button",
-										"aria-pressed": symbols,
-										onClick: () => setSymbols((on) => !on),
-										children: "Symbols"
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-										className: "legend-hide legend-symbols",
-										type: "button",
-										"aria-pressed": legendOn,
-										"aria-label": legendOn ? "Hide legend" : "Show legend",
-										onClick: () => setLegendOn((on) => !on),
-										children: "Legend"
-									})] }) : null]
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "map-head-actions",
-									children: [showMoney ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-										className: financeView ? "print-map is-on" : "print-map",
-										type: "button",
-										"aria-pressed": financeView,
-										onClick: () => setFinanceView((on) => !on),
-										children: financeView ? "Map" : "Financial"
-									}) : null, /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-										className: "print-map",
-										type: "button",
-										hidden: Boolean(residentId),
-										onClick: () => printMap(sheet),
-										children: "Print map"
-									})]
-								})]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-								className: "map-stage",
-								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-									className: "map-scaler",
-									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(PlatMap, {
-										sheet,
-										query: residentId || vendorId ? "" : query,
-										filter: residentId || vendorId ? [] : filter,
-										selected: vendorId ? null : selected,
-										lots,
-										heat: financePaint,
-										symbols: residentId || vendorId ? false : symbols,
-										hideNames: false,
-										onlyNameId: residentId ?? "",
-										plain: Boolean(vendorId),
-										stickyIds: vendorId ? void 0 : new Set(lots.filter((lot) => lot.stickies?.length).map((lot) => lot.id)),
-										onSelect: vendorId ? () => {} : choose,
-										onCamera: residentId || vendorId ? void 0 : () => openDevice("office"),
-										onPlantCamera: residentId || vendorId ? void 0 : () => openDevice("plant"),
-										onAlarm: residentId || vendorId ? void 0 : () => openDevice("alarm"),
-										alarmOn
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "map-stage",
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+										className: "map-scaler",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(PlatMap, {
+											sheet,
+											query: residentId || vendorId ? "" : query,
+											filter: residentId || vendorId ? [] : filter,
+											selected: vendorId ? null : selected,
+											lots,
+											heat: financePaint,
+											symbols: residentId || vendorId ? false : symbols,
+											hideNames: false,
+											onlyNameId: residentId ?? "",
+											plain: Boolean(vendorId),
+											stickyIds,
+											onSelect: vendorId ? () => {} : choose,
+											onCamera: residentId || vendorId ? void 0 : () => openDevice("office"),
+											onPlantCamera: residentId || vendorId ? void 0 : () => openDevice("plant"),
+											onAlarm: residentId || vendorId ? void 0 : () => openDevice("alarm"),
+											alarmOn
+										})
 									})
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									className: "map-nav prev",
+									type: "button",
+									"aria-label": "Previous lot",
+									onClick: () => stepLot(-1),
+									children: "‹"
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									className: "map-nav next",
+									type: "button",
+									"aria-label": "Next lot",
+									onClick: () => stepLot(1),
+									children: "›"
 								})
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-								className: "map-nav prev",
-								type: "button",
-								"aria-label": "Previous lot",
-								onClick: () => stepLot(-1),
-								children: "‹"
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-								className: "map-nav next",
-								type: "button",
-								"aria-label": "Next lot",
-								onClick: () => stepLot(1),
-								children: "›"
-							})
-						] })
-					}), view === "map" && main && !residentId && !vendorId ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-						className: "map-nav prev",
-						type: "button",
-						"aria-label": "Previous lot",
-						onClick: () => stepLot(-1),
-						children: "‹"
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-						className: "map-nav next",
-						type: "button",
-						"aria-label": "Next lot",
-						onClick: () => stepLot(1),
-						children: "›"
-					})] }) : null]
-				}), vendorId || view === "meeting" || view === "business" || view === "home" || view === "plant" || view === "handyman" || view === "vendors" || view === "audit" || view === "resident" ? null : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LotPanel, {
-					lot: manager && lot?.managerRequest?.patch ? {
-						...lot,
-						...lot.managerRequest.patch,
-						id: lot.id,
-						managerRequest: lot.managerRequest
-					} : residentId ? lots.find((item) => item.id === residentId) ?? null : lot,
+							] })
+						}),
+						view === "map" && main && !residentId && !vendorId ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							className: "map-nav prev",
+							type: "button",
+							"aria-label": "Previous lot",
+							onClick: () => stepLot(-1),
+							children: "‹"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							className: "map-nav next",
+							type: "button",
+							"aria-label": "Next lot",
+							onClick: () => stepLot(1),
+							children: "›"
+						})] }) : null,
+						view === "map" && hardAt ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+							className: "save-stamp",
+							children: ["Saved ", hardAt]
+						}) : null
+					]
+				}), vendorId || view === "meeting" || view === "business" || view === "home" || view === "plant" || view === "cameras" || view === "handyman" || view === "vendors" || view === "audit" || view === "resident" ? null : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LotGuard, { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LotPanel, {
+					lot: residentId ? lots.find((item) => item.id === residentId) ?? null : lot,
 					lots,
-					onSave: manager ? queueManagerEdit : saveLot,
+					onSave: saveLot,
+					onCommit: commitLots,
 					onOpen: openLot,
 					onRentRoll: manager ? void 0 : () => {
 						setMapsOpen(false);
@@ -11796,8 +13325,9 @@ function Home() {
 					},
 					focusTab: view === "todo" ? "notes" : view === "mow" ? "mow" : view === "heat" ? "rent" : void 0,
 					resident: Boolean(residentId),
-					manager
-				})]
+					manager,
+					savedLot
+				}) }, selected ?? "none")]
 			})
 		]
 	});
@@ -12297,7 +13827,9 @@ function registerText(item, col) {
 	if (col.kind === "homeWide") return item.homeWide === "Single Wide" || item.homeWide === "Double Wide" ? item.homeWide : "";
 	if (col.kind === "field") {
 		const raw = item[col.field];
-		return typeof raw === "string" ? raw : "";
+		if (typeof raw !== "string") return "";
+		if (col.field === "phone" || col.field === "emergencyPhone" || col.field === "waitPhone") return formatPhone(raw);
+		return raw;
 	}
 	return "";
 }
@@ -12608,7 +14140,7 @@ var RegisterCell = (0, import_react.memo)(function RegisterCell({ item, col, onS
 	});
 });
 function nameParts(name) {
-	const raw = name.trim();
+	const raw = (name ?? "").trim();
 	if (!raw) return {
 		first: "",
 		last: ""
@@ -12630,13 +14162,13 @@ function joinName(last, first) {
 	return l || f;
 }
 function neighbors(lots, lot) {
-	const street = lot.street.trim().toLowerCase();
-	const same = lots.filter((item) => item.street.trim().toLowerCase() === street);
+	const street = (lot.street ?? "").trim().toLowerCase();
+	const same = lots.filter((item) => (item.street ?? "").trim().toLowerCase() === street);
 	const list = (same.length > 0 ? same : lots).slice().sort((a, b) => {
 		const na = Number(a.lot);
 		const nb = Number(b.lot);
 		if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
-		return a.address.localeCompare(b.address, void 0, { numeric: true });
+		return (a.address ?? "").localeCompare(b.address ?? "", void 0, { numeric: true });
 	});
 	const index = list.findIndex((item) => item.id === lot.id);
 	return {
@@ -12667,6 +14199,7 @@ function byStreetAddress(a, b) {
 	return a.lot.localeCompare(b.lot, void 0, { numeric: true });
 }
 function RegisterTable({ lots, columns, visibleIds, selected, picked, onPick, onPickAll, onChoose, onSave }) {
+	const [rowCap, setRowCap] = (0, import_react.useState)(40);
 	const pins = columns.findIndex((col) => col.label.startsWith("Name")) + 1;
 	const shares = (0, import_react.useMemo)(() => insuranceShares(lots), [lots]);
 	const taxes = (0, import_react.useMemo)(() => lotCostShares(lots), [lots]);
@@ -12686,7 +14219,7 @@ function RegisterTable({ lots, columns, visibleIds, selected, picked, onPick, on
 				onChange: (event) => onPickAll(ids, event.target.checked),
 				onClick: (event) => event.stopPropagation()
 			})
-		}), columns.map((col) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", { children: col.label }, col.label))] }) }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("tbody", { children: lots.map((item) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("tr", {
+		}), columns.map((col) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", { children: col.label }, col.label))] }) }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("tbody", { children: [lots.slice(0, rowCap).map((item) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("tr", {
 			"data-hit": visibleIds.has(item.id),
 			"aria-selected": selected === item.id,
 			onClick: () => onChoose(item.id),
@@ -12705,7 +14238,18 @@ function RegisterTable({ lots, columns, visibleIds, selected, picked, onPick, on
 				onSave,
 				live: selected === item.id
 			}, col.label))]
-		}, item.id)) })]
+		}, item.id)), lots.length > rowCap ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("tr", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", {
+			colSpan: columns.length + 1,
+			children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+				type: "button",
+				onClick: () => setRowCap((cap) => cap + 40),
+				children: [
+					"Show ",
+					Math.min(40, lots.length - rowCap),
+					" more"
+				]
+			})
+		}) }) : null] })]
 	});
 }
 function LoginScreen({ lots, onEnter }) {
@@ -12719,8 +14263,11 @@ function LoginScreen({ lots, onEnter }) {
 	const [changeOpen, setChangeOpen] = (0, import_react.useState)(false);
 	const [error, setError] = (0, import_react.useState)("");
 	const [sent, setSent] = (0, import_react.useState)("");
+	const [busy, setBusy] = (0, import_react.useState)(false);
 	function pick(next) {
 		setMode(next);
+		setBusy(true);
+		window.setTimeout(() => setBusy(false), 500);
 		setError("");
 		setSent("");
 		setChangeOpen(false);
@@ -12760,14 +14307,20 @@ function LoginScreen({ lots, onEnter }) {
 	function submit(event) {
 		event.preventDefault();
 		setError("");
-		if (!mode) return;
+		setBusy(true);
+		if (!mode) {
+			setBusy(false);
+			return;
+		}
 		if (mode === "landlord") {
 			if (!landlordName.trim()) {
 				setError("Choose a name.");
+				setBusy(false);
 				return;
 			}
 			if (password !== landlordPassword()) {
 				setError("That landlord password is not right.");
+				setBusy(false);
 				return;
 			}
 			if (nextPass.trim()) try {
@@ -12789,6 +14342,7 @@ function LoginScreen({ lots, onEnter }) {
 		if (mode === "maintenance") {
 			if (password !== maintenancePassword()) {
 				setError("That maintenance password is not right.");
+				setBusy(false);
 				return;
 			}
 			onEnter({ role: "maintenance" });
@@ -12804,10 +14358,12 @@ function LoginScreen({ lots, onEnter }) {
 		if (mode === "manager") {
 			if (!landlordName.trim()) {
 				setError("Choose a name.");
+				setBusy(false);
 				return;
 			}
-			if (password !== landlordPassword()) {
-				setError("That password is not right.");
+			if (password !== managerPassword()) {
+				setError("That manager password is not right.");
+				setBusy(false);
 				return;
 			}
 			onEnter({
@@ -12826,12 +14382,14 @@ function LoginScreen({ lots, onEnter }) {
 		if (mode === "vendor") {
 			if (password.trim()) {
 				setError("Leave the vendor password blank.");
+				setBusy(false);
 				return;
 			}
 			const word = username.trim().toLowerCase();
 			const vendor = vendorList().find((item) => (item.name.trim().split(/\s+/)[0] ?? "").toLowerCase() === word);
 			if (!word || !vendor) {
 				setError("No company starts with that name.");
+				setBusy(false);
 				return;
 			}
 			onEnter({
@@ -12852,10 +14410,12 @@ function LoginScreen({ lots, onEnter }) {
 		const lot = matches.find((item) => residentPassword(item) === password && password.trim());
 		if (!matches.length) {
 			setError("No lot uses that address number.");
+			setBusy(false);
 			return;
 		}
 		if (!lot) {
-			setError(matches.every((item) => !residentPassword(item)) ? "That address needs a first name, last name, and the last four before the default password works." : "That password does not match this address.");
+			setError(matches.every((item) => !residentPassword(item)) ? "That address needs a first name, last name, and the last four of the phone number before the default password works." : "That password does not match this address.");
+			setBusy(false);
 			return;
 		}
 		onEnter({
@@ -12923,7 +14483,10 @@ function LoginScreen({ lots, onEnter }) {
 					className: mode === id ? "login-role is-on" : "login-role",
 					"aria-pressed": mode === id,
 					onClick: () => pick(id),
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: title }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: detail })]
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", { children: [title, mode === id && busy ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", {
+						className: "login-spin",
+						"aria-hidden": "true"
+					}) : null] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: detail })]
 				}, id))
 			}),
 			mode === "landlord" || mode === "manager" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: ["Name", /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("select", {
@@ -12974,7 +14537,7 @@ function LoginScreen({ lots, onEnter }) {
 			})] }) : null,
 			mode === "resident" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 				className: "login-explain",
-				children: "Use your address number and the password the park gave you. That password is your first initial, your last initial, your last four, then @&. You can see the map and your own home. Changes wait for Clint Horne to approve them."
+				children: "Use your address number and the password the park gave you. That password is your first initial, your last initial, the last four of your phone number, then @&. You can see the map and your own home. Changes wait for Clint Horne to approve them."
 			}) : null,
 			mode === "manager" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 				className: "login-explain",
@@ -12992,10 +14555,14 @@ function LoginScreen({ lots, onEnter }) {
 				className: "quiet",
 				children: sent
 			}) : null,
-			mode ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+			mode ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 				className: "business-primary",
 				type: "submit",
-				children: "Sign in"
+				onClick: () => setBusy(true),
+				children: [busy ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", {
+					className: "login-spin",
+					"aria-hidden": "true"
+				}) : null, " Sign in"]
 			}) : null,
 			mode && mode !== "vendor" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 				className: "business-secondary",
@@ -13066,22 +14633,238 @@ function PasswordResets({ lots, onSave }) {
 		}, row.id))
 	})] });
 }
-function ManagerTodo({ lots, onOpen }) {
-	const key = "magnolia-manager-todos";
-	const [items, setItems] = (0, import_react.useState)(() => {
+var EXTRA_CAMERAS_KEY = "magnolia-extra-cameras";
+function readPlantCamera() {
+	try {
+		const direct = localStorage.getItem(PLANT_CAMERA_KEY) || "";
+		if (direct) return direct;
+		return JSON.parse(localStorage.getItem("magnolia-treatment-plant") ?? "{}").cameraLink || "";
+	} catch {
+		return "";
+	}
+}
+function writePlantCamera(link) {
+	try {
+		localStorage.setItem(PLANT_CAMERA_KEY, link);
+	} catch {}
+	try {
+		const plant = JSON.parse(localStorage.getItem("magnolia-treatment-plant") ?? "{}");
+		plant.cameraLink = link;
+		localStorage.setItem("magnolia-treatment-plant", JSON.stringify(plant));
+	} catch {}
+}
+function readExtraCameras() {
+	try {
+		const raw = JSON.parse(localStorage.getItem(EXTRA_CAMERAS_KEY) ?? "[]");
+		return Array.isArray(raw) ? raw.filter((item) => item && typeof item.name === "string") : [];
+	} catch {
+		return [];
+	}
+}
+function CameraBoard() {
+	const [plantLink, setPlantLink] = (0, import_react.useState)(readPlantCamera);
+	const [officeLink, setOfficeLink] = (0, import_react.useState)(() => {
 		try {
-			const raw = JSON.parse(localStorage.getItem(key) ?? "[]");
-			return Array.isArray(raw) ? raw.filter((item) => item && typeof item.text === "string") : [];
+			return localStorage.getItem(CAMERA_KEY) || "";
 		} catch {
-			return [];
+			return "";
 		}
 	});
+	const [extras, setExtras] = (0, import_react.useState)(readExtraCameras);
+	const [open, setOpen] = (0, import_react.useState)(null);
+	(0, import_react.useEffect)(() => {
+		try {
+			localStorage.setItem(EXTRA_CAMERAS_KEY, JSON.stringify(extras));
+		} catch {}
+	}, [extras]);
+	function askLink(current) {
+		const next = window.prompt("Paste the camera link", current);
+		if (next === null) return null;
+		return next.trim();
+	}
+	function openCamera(title, link, setLink) {
+		if (!link) {
+			const next = askLink("");
+			if (next === null) return;
+			setLink(next);
+			if (next) setOpen({
+				title,
+				link: next
+			});
+			return;
+		}
+		setOpen({
+			title,
+			link
+		});
+	}
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		className: "plant-board",
+		children: [
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("header", {
+				className: "home-head",
+				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: "eyebrow",
+					children: "CAMERAS"
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { children: "Live" })] })
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "plant-tiles",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
+						className: "plant-tile",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", { children: "Treatment plant" }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								className: "plant-cam",
+								onClick: () => openCamera("Treatment plant", plantLink, (link) => {
+									setPlantLink(link);
+									writePlantCamera(link);
+								}),
+								children: plantLink ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("iframe", {
+									title: "Treatment plant camera",
+									src: plantLink
+								}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Add a camera link" })
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								className: "business-secondary",
+								onClick: () => {
+									const next = askLink(plantLink);
+									if (next === null) return;
+									setPlantLink(next);
+									writePlantCamera(next);
+								},
+								children: "Change link"
+							})
+						]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
+						className: "plant-tile",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", { children: "Office" }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								className: "plant-cam",
+								onClick: () => openCamera("Office", officeLink, (link) => {
+									setOfficeLink(link);
+									try {
+										localStorage.setItem(CAMERA_KEY, link);
+									} catch {}
+								}),
+								children: officeLink ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("iframe", {
+									title: "Office camera",
+									src: officeLink
+								}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Add a camera link" })
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								className: "business-secondary",
+								onClick: () => {
+									const next = askLink(officeLink);
+									if (next === null) return;
+									setOfficeLink(next);
+									try {
+										localStorage.setItem(CAMERA_KEY, next);
+									} catch {}
+								},
+								children: "Change link"
+							})
+						]
+					}),
+					extras.map((camera) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
+						className: "plant-tile",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", { children: camera.name }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								className: "plant-cam",
+								onClick: () => openCamera(camera.name, camera.link, (link) => setExtras((current) => current.map((item) => item.id === camera.id ? {
+									...item,
+									link
+								} : item))),
+								children: camera.link ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("iframe", {
+									title: camera.name,
+									src: camera.link
+								}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Add a camera link" })
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "plant-row",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									className: "business-secondary",
+									onClick: () => {
+										const next = askLink(camera.link);
+										if (next === null) return;
+										setExtras((current) => current.map((item) => item.id === camera.id ? {
+											...item,
+											link: next
+										} : item));
+									},
+									children: "Change link"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									className: "business-delete",
+									onClick: () => setExtras((current) => current.filter((item) => item.id !== camera.id)),
+									children: "Remove"
+								})]
+							})
+						]
+					}, camera.id)),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+						type: "button",
+						className: "plant-tile plant-span camera-add",
+						onClick: () => {
+							const name = window.prompt("Camera name");
+							if (!name?.trim()) return;
+							const link = window.prompt("Paste the camera link") ?? "";
+							setExtras((current) => [...current, {
+								id: crypto.randomUUID(),
+								name: name.trim(),
+								link: link.trim()
+							}]);
+						},
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", { children: "Add camera" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "+" })]
+					})
+				]
+			}),
+			open?.link ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "plant-cam-large",
+				role: "dialog",
+				"aria-label": open.title,
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+					type: "button",
+					onClick: () => setOpen(null),
+					children: "Close"
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("iframe", {
+					title: open.title,
+					src: open.link
+				})]
+			}) : null
+		]
+	});
+}
+var MANAGER_TODO_KEY = "magnolia-manager-todos";
+function loadManagerTodos() {
+	try {
+		const raw = JSON.parse(localStorage.getItem(MANAGER_TODO_KEY) ?? "[]");
+		return Array.isArray(raw) ? raw.filter((item) => item && typeof item.text === "string") : [];
+	} catch {
+		return [];
+	}
+}
+function saveManagerTodos(items) {
+	try {
+		localStorage.setItem(MANAGER_TODO_KEY, JSON.stringify(items));
+	} catch {}
+}
+function ManagerTodo({ lots, onOpen }) {
+	const [items, setItems] = (0, import_react.useState)(() => loadManagerTodos());
 	const [text, setText] = (0, import_react.useState)("");
 	const [lotId, setLotId] = (0, import_react.useState)("");
 	(0, import_react.useEffect)(() => {
-		try {
-			localStorage.setItem(key, JSON.stringify(items));
-		} catch {}
+		saveManagerTodos(items);
 	}, [items]);
 	const today = /* @__PURE__ */ new Date();
 	const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
@@ -13552,7 +15335,7 @@ function ResidentApproval({ lot, onSave }) {
 		]
 	});
 }
-function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, resident = false, manager = false }) {
+function LotPanel({ lot, lots, onSave, onCommit, onOpen, onRentRoll, onAlert, focusTab, resident = false, manager = false, savedLot = "" }) {
 	const [tab, setTab] = (0, import_react.useState)("personal");
 	const [copied, setCopied] = (0, import_react.useState)(false);
 	const panelRef = (0, import_react.useRef)(null);
@@ -13561,7 +15344,8 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
 	(0, import_react.useEffect)(() => {
 		if (focusTab === "mow") setTab("maintenance");
 		else if (focusTab) setTab(focusTab);
-		else if (lot && tab === "empty" && lot.status !== "Empty") setTab("personal");
+		else if (lot && tab === "empty" && lot.status !== "Empty") setTab(lot.status === "Open" ? "home" : "personal");
+		else if (lot && lot.status === "Open" && (tab === "personal" || tab === "rent")) setTab("home");
 	}, [
 		lot?.id,
 		lot?.status,
@@ -13605,11 +15389,15 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
 		lot,
 		onSave
 	});
-	const current = lot;
+	const current = lot.managerRequest?.patch ? {
+		...lot,
+		...lot.managerRequest.patch,
+		id: lot.id
+	} : lot;
 	const mates = neighbors(lots, current);
-	const phoneDigits = current.phone.replace(/[^\d+]/g, "");
-	const rentMark = Boolean(current.lateRent?.trim() || current.bouncedCheck?.trim());
-	const notesMark = Boolean(current.issues?.trim() || current.violations?.trim());
+	const phoneDigits = safe(current.phone).replace(/[^\d+]/g, "");
+	const rentMark = Boolean(!current.rentPaid && (safe(current.lateRent).trim() || safe(current.bouncedCheck).trim()));
+	const notesMark = Boolean(safe(current.issues).trim() || safe(current.violations).trim());
 	const save = (next) => {
 		if (panelRef.current) scrollRef.current = panelRef.current.scrollTop;
 		const y = window.scrollY;
@@ -13632,6 +15420,9 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
 	}
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("aside", {
 		className: "panel",
+		onBlur: (event) => {
+			if (!event.currentTarget.contains(event.relatedTarget)) onCommit?.();
+		},
 		children: [
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: "panel-body",
@@ -13640,78 +15431,108 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
 					if (panelRef.current) scrollRef.current = panelRef.current.scrollTop;
 				},
 				children: [
-					current.residentRequest ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ResidentApproval, {
+					current.residentRequest && !manager && !resident ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ResidentApproval, {
 						lot: current,
 						onSave: save
 					}) : null,
-					!manager && current.managerRequest ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ManagerApproval, {
+					current.managerRequest && !manager ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ManagerApproval, {
 						lot: current,
 						onSave: save
-					}) : null,
-					manager && current.managerRequest ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-						className: "resident-note",
-						children: "Waiting for the landlord. The park still shows the old details until they approve."
 					}) : null,
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "lot-head",
 						children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 								className: "head-address",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-									className: "label-row",
-									children: ["Address", /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-										className: "mini",
-										type: "button",
-										onClick: copyAddress,
-										children: copied ? "Copied" : "Copy"
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "head-top",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "label-row",
+										children: [
+											"Address",
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+												className: "mini",
+												type: "button",
+												onClick: copyAddress,
+												children: copied ? "Copied" : "Copy"
+											}),
+											"Street"
+										]
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+										className: "head-lot",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Lot" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+											value: safe(lot.lot),
+											onChange: (e) => save({ lot: e.target.value })
+										})]
 									})]
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-									className: "address-num",
-									value: lot.address,
-									onChange: (e) => save({ address: e.target.value })
-								})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Street" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-									className: "street-name",
-									value: lot.street,
-									onChange: (e) => save({ street: e.target.value })
-								})] })]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-								className: "head-lot",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Lot" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-									value: lot.lot,
-									onChange: (e) => save({ lot: e.target.value })
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "head-lines",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+										className: "address-num",
+										value: safe(lot.address),
+										onChange: (e) => save({ address: e.target.value })
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+										className: "street-name",
+										value: safe(lot.street),
+										onChange: (e) => save({ street: e.target.value })
+									})]
 								})]
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
 								className: "head-name",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Name" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", {
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: ["Name ", savedLot && savedLot === lot.id ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("em", {
+									className: "saved-mark",
+									children: "Saved"
+								}) : null] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", {
 									rows: 1,
-									value: lot.name,
+									value: lot.name ?? "",
 									onChange: (e) => save({ name: e.target.value })
 								})]
 							}),
-							/^yes$/i.test(lot.key.trim()) ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-								className: "key-have",
-								children: "I have a key"
-							}) : null,
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-								className: noteIsToday(lot.issues) ? "head-notes is-today" : "head-notes",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Notes" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", {
-									rows: 3,
-									value: lot.issues,
-									onChange: (e) => save({ issues: e.target.value })
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "notes-and-names",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+									className: noteIsToday(lot.issues) ? "head-notes is-today" : "head-notes",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Notes" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", {
+										rows: 3,
+										value: lot.issues ?? "",
+										onChange: (e) => save({ issues: e.target.value })
+									})]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(NameSplit, {
+									name: lot.name ?? "",
+									onChange: (name) => save({ name })
 								})]
 							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)(NameSplit, {
-								name: lot.name,
-								onChange: (name) => save({ name })
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+								className: "phone-field",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Phone" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: "phone-line",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+											value: formatPhone(current.phone),
+											inputMode: "tel",
+											maxLength: 12,
+											placeholder: "Phone",
+											"aria-invalid": Boolean(current.phone) && !phoneValid(current.phone),
+											onChange: (e) => save({ phone: formatPhone(e.target.value) })
+										}),
+										phoneDigits ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("a", {
+											href: `tel:${phoneDigits}`,
+											children: "Call"
+										}) : null,
+										phoneDigits ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("a", {
+											href: `sms:${phoneDigits}`,
+											children: "Text"
+										}) : null
+									]
+								})]
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
 								className: "head-status",
 								children: [
 									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Status" }),
 									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: `status-dot status-${lot.status.toLowerCase()}`,
+										className: `status-dot status-${(lot.status ?? "occupied").toLowerCase()}`,
 										"aria-hidden": "true"
 									}),
 									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("select", {
@@ -13719,11 +15540,15 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
 										onChange: (e) => {
 											const status = e.target.value;
 											if (lot.status === "Occupied" && status === "Empty") {
+												if (!window.confirm(`Move lot ${lot.lot} out? This clears the tenant.`)) return;
 												onSave(moveOutLot(lot));
 												setTab("empty");
 												return;
 											}
-											save({ status });
+											save({
+												status,
+												emptySince: status === "Empty" ? lot.emptySince || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) : ""
+											});
 											if (status === "Empty") setTab("empty");
 											else if (tab === "empty") setTab("personal");
 										},
@@ -13766,7 +15591,7 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
 							["rent", "Rent"],
 							["maintenance", "Maintenance"],
 							["notes", "Notes"]
-						]).filter(([id]) => !(manager && id === "rent")).map(([id, label]) => {
+						]).filter(([id]) => !(manager && id === "rent")).filter(([id]) => lot.status !== "Open" || id !== "personal" && id !== "rent").map(([id, label]) => {
 							return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 								type: "button",
 								role: "tab",
@@ -13787,22 +15612,6 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 									className: "pet-title",
 									children: "People"
-								}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "pet-row",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Phone" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-										className: "phone-line",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-											value: lot.phone,
-											onChange: (e) => save({ phone: e.target.value })
-										}), phoneDigits ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("a", {
-											href: `tel:${phoneDigits}`,
-											children: "Call"
-										}) : null]
-									})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Email" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-										value: lot.email,
-										onChange: (e) => save({ email: e.target.value })
-									})] })]
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 									className: "pet-row",
@@ -13886,21 +15695,31 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "pet-block",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-								className: "wiring-field",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Resident password" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-									value: lot.residentPass ?? "",
-									autoComplete: "off",
-									placeholder: residentPassword({
-										...lot,
-										residentPass: ""
-									}) || "First initial, last initial, last four, @&",
-									onChange: (e) => save({ residentPass: e.target.value })
-								})]
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-								className: "quiet",
-								children: (lot.residentPass ?? "").trim() ? "Custom password is on. Clear it to use the default." : residentPassword(lot) ? `Default password is ${residentPassword(lot)}` : "Default is first initial, last initial, last four, then @&."
-							})]
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+									className: "email-field",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Email" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+										value: lot.email,
+										onChange: (e) => save({ email: e.target.value })
+									})]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+									className: "wiring-field",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Resident password" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+										value: lot.residentPass ?? "",
+										autoComplete: "off",
+										placeholder: residentPassword({
+											...lot,
+											residentPass: ""
+										}) || "First initial, last initial, last four of phone, @&",
+										onChange: (e) => save({ residentPass: e.target.value })
+									})]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+									className: "quiet",
+									children: (lot.residentPass ?? "").trim() ? "Custom password is on. Clear it to use the default." : residentPassword(lot) ? `Default password is ${residentPassword(lot)} (last four of the phone number).` : "Default is first initial, last initial, last four of the phone number, then @&."
+								})
+							]
 						})
 					] }) : null,
 					tab === "home" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
@@ -14005,6 +15824,7 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
 							part: "rent",
 							onChange: save,
 							onMoveOut: () => {
+								if (!window.confirm(`Move lot ${lot.lot} out? This clears the tenant.`)) return;
 								onSave(moveOutLot(lot));
 								setTab("empty");
 							},
@@ -14042,23 +15862,87 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
 									children: sticky.text
 								}, sticky.id))
 							}) : null,
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-								className: "wiring-field",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Violations" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", {
-									rows: 3,
-									value: lot.violations,
-									onChange: (e) => save({ violations: e.target.value })
-								})]
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)(LotExtras, {
+								values: lot,
+								part: "notice",
+								onChange: save
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 								className: "filter",
 								type: "button",
 								onClick: onAlert,
 								children: "Emergency broadcast"
-							})
+							}),
+							lot.notices?.length ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "late-fee",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+									className: "pet-title",
+									children: "Notices"
+								}), lot.notices.slice(0, 8).map((item, index) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+									item.at.slice(0, 10),
+									" · ",
+									item.kind,
+									item.note ? ` · ${item.note}` : ""
+								] }, index))]
+							}) : null,
+							lot.changeLog?.length ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "late-fee",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+									className: "pet-title",
+									children: "Manager changes"
+								}), lot.changeLog.slice(0, 8).map((item, index) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+									item.at.slice(0, 10),
+									" · ",
+									item.action,
+									" · ",
+									item.by || "Manager",
+									" · ",
+									item.summary
+								] }, index))]
+							}) : null
 						]
 					}) : null,
 					tab === "empty" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+						(lot.history ?? []).filter((stay) => stay.depositDue && stay.depositChoice !== "Return" && stay.depositChoice !== "Keep").map((stay, index) => {
+							const left = Math.round(((/* @__PURE__ */ new Date(`${stay.depositDue}T00:00:00`)).getTime() - Date.now()) / 864e5);
+							return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "late-fee",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+									stay.name || "Former tenant",
+									" deposit: ",
+									left < 0 ? `${Math.abs(left)} days past` : `${left} day${left === 1 ? "" : "s"} left`,
+									" · due ",
+									stay.depositDue
+								] })
+							}, index);
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "late-fee",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+								"Vacant ",
+								lot.emptySince ? `${Math.max(0, Math.round((Date.now() - (/* @__PURE__ */ new Date(lot.emptySince + "T00:00:00")).getTime()) / 864e5))} days since ${lot.emptySince}` : "date not set",
+								"."
+							] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+								"Turn orange after ",
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+									type: "number",
+									min: 1,
+									defaultValue: (() => {
+										try {
+											return localStorage.getItem("magnolia-vacant-days") || "30";
+										} catch {
+											return "30";
+										}
+									})(),
+									onChange: (e) => {
+										try {
+											localStorage.setItem("magnolia-vacant-days", e.target.value || "30");
+										} catch {}
+									}
+								}),
+								" days"
+							] })]
+						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)(PreviousTenants, {
 							values: lot,
 							onChange: save
@@ -14369,6 +16253,102 @@ function shortDay(value) {
 		year: "numeric"
 	});
 }
+function LotWorkOrder({ values, onChange, label = "Add work order", prefix = "" }) {
+	const [open, setOpen] = (0, import_react.useState)(false);
+	const [note, setNote] = (0, import_react.useState)("");
+	const [photo, setPhoto] = (0, import_react.useState)("");
+	function add() {
+		if (!note.trim() && !photo) return;
+		onChange({ maintLog: [{
+			id: String(Date.now()),
+			date: dayStamp(),
+			note: [prefix, note.trim() || "Photo"].filter(Boolean).join(": "),
+			done: "",
+			photo
+		}, ...values.maintLog ?? []] });
+		setNote("");
+		setPhoto("");
+		setOpen(false);
+	}
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+		/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+			type: "button",
+			className: "business-primary",
+			onClick: () => setOpen(true),
+			children: label
+		}),
+		(values.maintLog ?? []).filter((job) => job.done !== "Yes").map((job) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+			job.date,
+			" · ",
+			job.note
+		] }, job.id)),
+		open ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+			className: "notice-pop",
+			role: "presentation",
+			onClick: () => setOpen(false),
+			children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "notice-card",
+				role: "dialog",
+				"aria-label": "Add work order",
+				onClick: (e) => e.stopPropagation(),
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+						className: "pet-title",
+						children: "Add work order"
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+						className: "wiring-field",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Lot" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+							value: `Lot ${values.lot} · ${values.address} ${values.street}`,
+							readOnly: true
+						})]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+						className: "wiring-field",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Note" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", {
+							rows: 3,
+							value: note,
+							onChange: (e) => setNote(e.target.value)
+						})]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+						className: "wiring-field",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Photo" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+							type: "file",
+							accept: "image/*",
+							onChange: (e) => {
+								const file = e.target.files?.[0];
+								if (!file) return;
+								const reader = new FileReader();
+								reader.onload = () => setPhoto(String(reader.result || ""));
+								reader.readAsDataURL(file);
+							}
+						})]
+					}),
+					photo ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+						src: photo,
+						alt: "",
+						style: { maxWidth: 160 }
+					}) : null,
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "notice-actions",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							className: "business-primary",
+							type: "button",
+							onClick: add,
+							children: "Add"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							className: "filter",
+							type: "button",
+							onClick: () => setOpen(false),
+							children: "Close"
+						})]
+					})
+				]
+			})
+		}) : null
+	] });
+}
 function Fold({ title, children }) {
 	const [open, setOpen] = (0, import_react.useState)(false);
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -14409,13 +16389,7 @@ function printMow(lots) {
     th, td { text-align: left; padding: 4px 8px 4px 0; border-bottom: 1px solid #ddd; }
   </style></head><body><h1>Mow list</h1>${body || "<p>No lots are set to Yes.</p>"}</body></html>`);
 	win.document.close();
-	const go = () => {
-		if (win.closed) return;
-		win.focus();
-		win.print();
-	};
-	win.onload = () => setTimeout(go, 200);
-	setTimeout(go, 500);
+	printOnce(win);
 }
 var MOW_ROUNDS_KEY = "magnolia-mow-rounds";
 function mowStops(lots) {
@@ -14678,11 +16652,18 @@ var NOTE_BANDS = [
 			"cat",
 			"pet"
 		]
+	},
+	{
+		label: "Missing phone",
+		words: ["phone"]
 	}
 ];
 function noteBand(notes) {
-	const hay = notes.toLowerCase();
-	return NOTE_BANDS.find((band) => band.words.some((word) => new RegExp(`\\b${word}`, "i").test(hay)))?.label ?? "Other";
+	const hay = notes.toLowerCase().replace(/\bmissing phone number\b/g, "");
+	const hit = NOTE_BANDS.filter((band) => band.label !== "Missing phone").find((band) => band.words.some((word) => new RegExp(`\\b${word}`, "i").test(hay)));
+	if (hit) return hit.label;
+	if (/\bmissing phone\b/i.test(notes)) return "Missing phone";
+	return "Other";
 }
 function noteBands(items) {
 	const groups = /* @__PURE__ */ new Map();
@@ -14692,7 +16673,11 @@ function noteBands(items) {
 		if (current) current.push(item);
 		else groups.set(label, [item]);
 	}
-	return [...NOTE_BANDS.map((band) => band.label), "Other"].flatMap((label) => {
+	return [
+		...NOTE_BANDS.filter((band) => band.label !== "Missing phone").map((band) => band.label),
+		"Other",
+		"Missing phone"
+	].flatMap((label) => {
 		const group = groups.get(label);
 		return group?.length ? [[label, group]] : [];
 	});
@@ -14710,7 +16695,7 @@ function groupTodos(items) {
 	}
 	return [...groups.entries()].sort((a, b) => a[1].rank - b[1].rank || a[0].localeCompare(b[0]));
 }
-function TodoBoard({ lots, onOpen, onSave }) {
+function TodoBoard({ lots, onOpen, onSave, onManager }) {
 	const [board, setBoard] = (0, import_react.useState)(() => typeof window === "undefined" ? [] : loadBoard());
 	(0, import_react.useEffect)(() => {
 		const refresh = () => setBoard(loadBoard());
@@ -14767,6 +16752,8 @@ function TodoBoard({ lots, onOpen, onSave }) {
 	}, [lots, board]);
 	const [done, setDone] = (0, import_react.useState)(() => /* @__PURE__ */ new Set());
 	const [rank, setRank] = (0, import_react.useState)({});
+	const [adding, setAdding] = (0, import_react.useState)(false);
+	const [sent, setSent] = (0, import_react.useState)(() => new Set(loadManagerTodos().map((item) => item.lotId || item.text)));
 	(0, import_react.useEffect)(() => {
 		try {
 			const raw = localStorage.getItem(TODO_DONE_KEY);
@@ -14825,37 +16812,69 @@ function TodoBoard({ lots, onOpen, onSave }) {
 	const openItems = items.filter((item) => !done.has(item.id));
 	const doneItems = [...items.filter((item) => done.has(item.id))].sort((a, b) => (rank[b.id] ?? 0) - (rank[a.id] ?? 0));
 	const shown = [...openItems].sort((a, b) => (rank[b.id] ?? 0) - (rank[a.id] ?? 0));
+	function sendManager(text, lotId, mark) {
+		const body = text.trim();
+		if (!body) return;
+		const rows = loadManagerTodos();
+		if (rows.some((row) => row.text === body && (row.lotId ?? "") === (lotId ?? ""))) {
+			setSent((current) => new Set(current).add(mark || lotId || body));
+			return;
+		}
+		saveManagerTodos([{
+			id: crypto.randomUUID(),
+			text: body,
+			done: false,
+			lotId
+		}, ...rows]);
+		setSent((current) => new Set(current).add(mark || lotId || body));
+	}
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 		className: "todo",
 		children: [
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: "todo-head",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "seg",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-						className: "filter",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "seg",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							className: "filter",
+							type: "button",
+							"aria-pressed": true,
+							children: ["Open", openItems.length ? ` ${openItems.length}` : ""]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							className: "filter",
+							type: "button",
+							"aria-pressed": false,
+							onClick: () => document.getElementById("todo-completed")?.scrollIntoView({
+								behavior: "smooth",
+								block: "start"
+							}),
+							children: ["Done", doneItems.length ? ` ${doneItems.length}` : ""]
+						})]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						className: "print-map",
 						type: "button",
-						"aria-pressed": true,
-						children: ["Open", openItems.length ? ` ${openItems.length}` : ""]
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-						className: "filter",
+						"aria-pressed": adding,
+						onClick: () => setAdding((on) => !on),
+						children: "Add to manager To-Do"
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						className: "print-map",
 						type: "button",
-						"aria-pressed": false,
-						onClick: () => document.getElementById("todo-completed")?.scrollIntoView({
-							behavior: "smooth",
-							block: "start"
-						}),
-						children: ["Done", doneItems.length ? ` ${doneItems.length}` : ""]
-					})]
-				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-					className: "print-map",
-					type: "button",
-					onClick: () => printTodo([...shown, ...doneItems].map((item) => ({
-						...item,
-						done: done.has(item.id)
-					}))),
-					children: "Print"
-				})]
+						onClick: () => printTodo([...shown, ...doneItems].map((item) => ({
+							...item,
+							done: done.has(item.id)
+						}))),
+						children: "Print"
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						className: "print-map",
+						type: "button",
+						onClick: onManager,
+						children: "Manager view"
+					})
+				]
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(PasswordResets, {
 				lots,
@@ -14905,28 +16924,88 @@ function TodoBoard({ lots, onOpen, onSave }) {
 					})]
 				}, lot.id))
 			})] }) : null,
-			shown.length === 0 ? null : noteBands(shown).map(([label, group]) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", { children: label }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(TodoList, {
-				items: group,
-				done,
-				onToggle: toggle,
-				onShift: (id, dir) => shift(id, dir, group),
-				onOpen,
-				empty: "",
-				stickies
-			})] }, label)),
-			doneItems.length ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
-				id: "todo-completed",
-				className: "todo-completed",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", { children: "Completed" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(TodoList, {
-					items: doneItems,
+			shown.length === 0 && doneItems.length === 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "todo-split",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [noteBands(shown).map(([label, group]) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", { children: label }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(TodoList, {
+					items: group,
 					done,
 					onToggle: toggle,
-					onShift: (id, dir) => shift(id, dir, doneItems),
+					onShift: (id, dir) => shift(id, dir, group),
 					onOpen,
 					empty: "",
-					stickies
+					stickies,
+					adding,
+					sent,
+					onAdd: (item) => sendManager([
+						item.lot ? `Lot ${item.lot}` : "",
+						item.name,
+						item.text || item.notes
+					].filter(Boolean).join(" · "), lots.some((lot) => lot.id === item.id) ? item.id : void 0, item.id)
+				})] }, label)), doneItems.length ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
+					id: "todo-completed",
+					className: "todo-completed",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", { children: "Completed" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(TodoList, {
+						items: doneItems,
+						done,
+						onToggle: toggle,
+						onShift: (id, dir) => shift(id, dir, doneItems),
+						onOpen,
+						empty: "",
+						stickies,
+						adding,
+						sent,
+						onAdd: (item) => sendManager([
+							item.lot ? `Lot ${item.lot}` : "",
+							item.name,
+							item.text || item.notes
+						].filter(Boolean).join(" · "), lots.some((lot) => lot.id === item.id) ? item.id : void 0, item.id)
+					})]
+				}) : null] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("aside", {
+					className: "todo-side",
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TodoSide, {
+							title: "Rent not paid",
+							lots: lots.filter((lot) => Boolean(lot.lateRent?.trim()) || lot.status === "Eviction"),
+							onOpen,
+							adding,
+							sent,
+							onAdd: (lot) => sendManager(`Rent not paid · Lot ${lot.lot} · ${[lot.address, lot.street].filter(Boolean).join(" ")} · ${displayName(lot) || "—"}`, lot.id, `side-${lot.id}-Rent not paid`)
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TodoSide, {
+							title: "Violations To Post",
+							lots: lots.filter((lot) => Boolean(lot.violations?.trim() || lot.notices?.length)),
+							onOpen,
+							adding,
+							sent,
+							onAdd: (lot) => sendManager(`Violations to post · Lot ${lot.lot} · ${[lot.address, lot.street].filter(Boolean).join(" ")} · ${displayName(lot) || "—"}`, lot.id, `side-${lot.id}-Violations To Post`)
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TodoSide, {
+							title: "Pressure wash needed",
+							lots: lots.filter((lot) => needsWash(lot)),
+							onOpen,
+							adding,
+							sent,
+							onAdd: (lot) => sendManager(`Pressure wash · Lot ${lot.lot} · ${[lot.address, lot.street].filter(Boolean).join(" ")} · ${displayName(lot) || "—"}`, lot.id, `side-${lot.id}-Pressure wash needed`)
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TodoSide, {
+							title: "Keys needed",
+							lots: lots.filter((lot) => lot.status !== "Open" && lot.key !== "Yes"),
+							onOpen,
+							adding,
+							sent,
+							onAdd: (lot) => sendManager(`Keys needed · Lot ${lot.lot} · ${[lot.address, lot.street].filter(Boolean).join(" ")} · ${displayName(lot) || "—"}`, lot.id, `side-${lot.id}-Keys needed`)
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TodoSide, {
+							title: "Other",
+							lots: lots.filter((lot) => (lot.status === "Occupied" || lot.status === "Eviction") && (lot.phone ?? "").replace(/\D/g, "").length < 10),
+							onOpen,
+							adding,
+							sent,
+							onAdd: (lot) => sendManager(`Missing phone · Lot ${lot.lot} · ${[lot.address, lot.street].filter(Boolean).join(" ")} · ${displayName(lot) || "—"}`, lot.id, `side-${lot.id}-Other`)
+						})
+					]
 				})]
-			}) : null
+			})
 		]
 	});
 }
@@ -15184,7 +17263,7 @@ function AlertBoard({ lots, onOpen }) {
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", { children: "Phone" }),
 							" ",
-							lot.phone.trim() || "—"
+							formatPhone(lot.phone) || "—"
 						] })
 					]
 				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -15640,7 +17719,45 @@ function formatTodoDate(stamp) {
 		year: "numeric"
 	});
 }
-function TodoList({ items, done, onToggle, onShift, onOpen, empty, stickies = {} }) {
+function TodoSide({ title, lots, onOpen, adding, sent, onAdd }) {
+	const rows = [...lots].sort((a, b) => Number(a.lot) - Number(b.lot));
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		className: "todo-side-head",
+		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", { children: [title, rows.length ? ` ${rows.length}` : ""] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+			type: "button",
+			className: "todo-add",
+			disabled: !rows.length || rows.every((lot) => sent?.has(`side-${lot.id}-${title}`)),
+			onClick: () => rows.forEach((lot) => onAdd?.(lot)),
+			"aria-label": `Add all ${title} to manager to-do`,
+			children: rows.length && rows.every((lot) => sent?.has(`side-${lot.id}-${title}`)) ? "✓" : "+"
+		})]
+	}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", {
+		className: "todo-scroll",
+		children: rows.length ? rows.map((lot) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("li", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			className: "todo-side-row",
+			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+				type: "button",
+				onClick: () => onOpen(lot.id),
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", { children: lot.lot }),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: [lot.address, lot.street].filter(Boolean).join(" ") }),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("em", { children: displayName(lot) || "—" })
+				]
+			}), adding ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+				type: "button",
+				className: "todo-add",
+				disabled: sent?.has(`side-${lot.id}-${title}`),
+				onClick: () => onAdd?.(lot),
+				"aria-label": `Add lot ${lot.lot} to manager to-do`,
+				children: sent?.has(`side-${lot.id}-${title}`) ? "✓" : "+"
+			}) : null]
+		}) }, lot.id)) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("li", {
+			className: "todo-empty",
+			children: "None"
+		})
+	})] });
+}
+function TodoList({ items, done, onToggle, onShift, onOpen, empty, stickies = {}, adding = false, sent, onAdd }) {
 	if (items.length === 0) return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 		className: "todo-empty",
 		children: empty
@@ -15674,7 +17791,15 @@ function TodoList({ items, done, onToggle, onShift, onOpen, empty, stickies = {}
 						disabled: index === items.length - 1,
 						onClick: () => onShift(item.id, 1),
 						children: "↓"
-					})
+					}),
+					adding ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						type: "button",
+						className: "todo-add",
+						disabled: sent?.has(item.id),
+						onClick: () => onAdd?.(item),
+						"aria-label": "Add to manager to-do",
+						children: sent?.has(item.id) ? "✓" : "+"
+					}) : null
 				]
 			}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 				className: "todo-card",
@@ -15869,28 +17994,13 @@ function LotExtras({ values, onChange, onMoveOut, onRentRoll, part }) {
 		part === "maintenance" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: "pet-block",
-				children: [
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-						className: "pet-title",
-						children: "Maintenance"
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-						className: "wiring-field",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Maintenance" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-							value: values.maintenance ?? "",
-							placeholder: "Leak",
-							onChange: (e) => onChange({ maintenance: e.target.value })
-						})]
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-						className: "wiring-field",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Cost" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-							value: values.maintCost ?? "",
-							inputMode: "decimal",
-							onChange: (e) => onChange({ maintCost: e.target.value })
-						})]
-					})
-				]
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: "pet-title",
+					children: "Maintenance"
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LotWorkOrder, {
+					values,
+					onChange
+				})]
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: "pet-block",
@@ -15957,28 +18067,71 @@ function LotExtras({ values, onChange, onMoveOut, onRentRoll, part }) {
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "pet-row",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Cleaning" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-							value: values.acCleaning ?? "",
+							type: "date",
+							value: (values.acCleaning ?? "").slice(0, 10),
 							onChange: (e) => onChange({ acCleaning: e.target.value })
 						})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Service" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-							value: values.acService ?? "",
+							type: "date",
+							value: (values.acService ?? "").slice(0, 10),
 							onChange: (e) => onChange({ acService: e.target.value })
 						})] })]
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
 						className: "wiring-field",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Filter" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-							value: values.acFilter ?? "",
+							type: "date",
+							value: (values.acFilter ?? "").slice(0, 10),
 							onChange: (e) => onChange({ acFilter: e.target.value })
 						})]
 					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(LotWorkOrder, {
+						values,
+						onChange,
+						label: "AC Work order",
+						prefix: "AC"
+					})
+				]
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "pet-block",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+						className: "pet-title",
+						children: "Pressure wash"
+					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
 						className: "wiring-field",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Cost" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-							value: values.acCost ?? "",
-							inputMode: "decimal",
-							onChange: (e) => onChange({ acCost: e.target.value })
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Last washed" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+							type: "date",
+							value: (values.washDate ?? "").slice(0, 10),
+							onChange: (e) => {
+								const washDate = e.target.value;
+								const due = washDate ? /* @__PURE__ */ new Date(`${washDate}T00:00:00`) : null;
+								if (due) due.setMonth(due.getMonth() + 6);
+								onChange({
+									washDate,
+									pressureWash: due && due.getTime() <= Date.now() ? "Needs" : ""
+								});
+							}
 						})]
-					})
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+						className: "stock-check",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+							type: "checkbox",
+							checked: needsWash(values),
+							onChange: (e) => onChange({ pressureWash: e.target.checked ? "Needs" : "" })
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Needs washed" })]
+					}),
+					needsWash(values) && values.washDate ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+						"Due again. Last washed ",
+						values.washDate.slice(0, 10),
+						"."
+					] }) : values.washDate ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+						"Next wash 6 months after ",
+						values.washDate.slice(0, 10),
+						"."
+					] }) : null
 				]
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -16032,45 +18185,6 @@ function LotExtras({ values, onChange, onMoveOut, onRentRoll, part }) {
 				children: [
 					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 						className: "pet-title",
-						children: "Pressure wash"
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-						className: "wiring-field",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Pressure wash" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("select", {
-							className: "mow-select",
-							value: values.pressureWash === "Yes" || values.pressureWash === "Needs" ? values.pressureWash : "",
-							onChange: (e) => {
-								const pressureWash = e.target.value;
-								onChange({
-									pressureWash,
-									washDate: pressureWash === "Yes" ? values.washDate?.trim() || dayStamp() : ""
-								});
-							},
-							children: [
-								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
-									value: "",
-									children: "—"
-								}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { children: "Yes" }),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { children: "Needs" })
-							]
-						})]
-					}),
-					values.pressureWash === "Yes" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-						className: "wiring-field",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Date" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-							type: "date",
-							value: (values.washDate ?? "").slice(0, 10),
-							onChange: (e) => onChange({ washDate: e.target.value })
-						})]
-					}) : null
-				]
-			}),
-			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "pet-block",
-				children: [
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-						className: "pet-title",
 						children: "Home inspection"
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", {
@@ -16105,14 +18219,6 @@ function LotExtras({ values, onChange, onMoveOut, onRentRoll, part }) {
 							value: values.inspectionNotes ?? "",
 							onChange: (e) => onChange({ inspectionNotes: e.target.value })
 						})]
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-						className: "wiring-field",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Cost" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-							value: values.inspectCost ?? "",
-							inputMode: "decimal",
-							onChange: (e) => onChange({ inspectCost: e.target.value })
-						})]
 					})
 				]
 			})
@@ -16140,176 +18246,142 @@ function LotExtras({ values, onChange, onMoveOut, onRentRoll, part }) {
 				})
 			})]
 		}) : null,
-		part === "rent" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "pet-block",
-				children: [
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-						className: "pet-title",
-						children: "Money"
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "pet-row",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Total" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-							value: values.rent,
-							onChange: (e) => onChange({
-								rent: e.target.value,
-								homeRent: rentGap(e.target.value, values.lotRent ?? "", petFee(values.dogs, values.cats))
-							})
-						})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Late rent" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-							value: values.lateRent,
-							onChange: (e) => onChange({ lateRent: e.target.value })
-						})] })]
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "pet-row",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Lot rent" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-							value: values.status === "Occupied" ? values.lotRent ?? "" : "",
-							disabled: values.status !== "Occupied",
-							onChange: (e) => onChange({ lotRent: e.target.value })
-						})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Home rent" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-							value: values.homeRent ?? "",
-							onChange: (e) => onChange({
-								homeRent: e.target.value,
-								rent: rentTotal(values.lotRent, e.target.value, petFee(values.dogs, values.cats))
-							})
-						})] })]
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-						className: "wiring-field",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Pet fee · $15 each" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-							value: String(petFee(values.dogs, values.cats)),
-							readOnly: true
-						})]
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "pet-row",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "08/2026 increase" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-							value: values.rentInc2026 ?? "",
-							onChange: (e) => onChange({ rentInc2026: e.target.value })
-						})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "08/2027" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-							value: values.rentInc2027 ?? "",
-							onChange: (e) => onChange({ rentInc2027: e.target.value })
-						})] })]
-					}),
-					onRentRoll ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-						className: "filter",
+		part === "rent" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			className: "pet-block",
+			children: [
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: "pet-title",
+					children: "Money"
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "pet-row",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Total" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+						value: values.rent,
+						onChange: (e) => onChange({
+							rent: e.target.value,
+							homeRent: rentGap(e.target.value, values.lotRent ?? "", petFee(values.dogs, values.cats))
+						})
+					})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Late rent" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 						type: "button",
-						onClick: onRentRoll,
-						children: "Rent increase"
-					}) : null,
-					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-						className: "wiring-field",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Bounced check" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-							value: values.bouncedCheck ?? "",
-							onChange: (e) => onChange({ bouncedCheck: e.target.value })
-						})]
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "pet-row",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Move-in" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-							type: "date",
-							value: values.moveIn ?? "",
-							onChange: (e) => onChange({ moveIn: e.target.value })
-						})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Lease end" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+						className: "late-rent-btn",
+						onClick: () => onChange({ lateRent: joinLate([...lateDates(values.lateRent), (/* @__PURE__ */ new Date()).toISOString().slice(0, 10)]) }),
+						children: "Late rent"
+					})] })]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "late-dates",
+					children: [lateDates(values.lateRent).map((date, index) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+						type: /^\d{4}-\d{2}-\d{2}$/.test(date) || !date ? "date" : "text",
+						value: date,
+						onChange: (e) => {
+							const next = lateDates(values.lateRent);
+							next[index] = e.target.value;
+							onChange({ lateRent: joinLate(next) });
+						}
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						type: "button",
+						onClick: () => onChange({ lateRent: joinLate(lateDates(values.lateRent).filter((_, item) => item !== index)) }),
+						children: "Remove"
+					})] }, index)), (() => {
+						const fee = lateFee(values.rent, lateDates(values.lateRent), /* @__PURE__ */ new Date(), "");
+						if (!fee.rows.length) return null;
+						return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "late-fee",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+									"10% of $",
+									fee.base.toFixed(2),
+									" = $",
+									fee.percent.toFixed(2),
+									" each instance, plus $5 a day."
+								] }),
+								fee.rows.map((row) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+									row.date,
+									": ",
+									row.days,
+									" day",
+									row.days === 1 ? "" : "s",
+									" · $",
+									row.total.toFixed(2)
+								] }, row.date)),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("b", { children: ["Total late fee $", fee.total.toFixed(2)] }) })
+							]
+						});
+					})()]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "pet-row",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Lot rent" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+						value: values.status === "Occupied" ? values.lotRent ?? "" : "",
+						disabled: values.status !== "Occupied",
+						onChange: (e) => onChange({ lotRent: e.target.value })
+					})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Home rent" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+						value: values.homeRent ?? "",
+						onChange: (e) => onChange({
+							homeRent: e.target.value,
+							rent: rentTotal(values.lotRent, e.target.value, petFee(values.dogs, values.cats))
+						})
+					})] })]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+					className: "wiring-field",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Pet fee · $15 each" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+						value: String(petFee(values.dogs, values.cats)),
+						readOnly: true
+					})]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(BouncedCheck, {
+					values,
+					onChange
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "pet-row",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Move-in" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+						type: "date",
+						value: values.moveIn ?? "",
+						onChange: (e) => onChange({ moveIn: e.target.value })
+					})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Lease end" }),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 							type: "date",
 							value: values.leaseEnd ?? "",
 							onChange: (e) => onChange({ leaseEnd: e.target.value })
-						})] })]
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-						className: "wiring-field",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Rent due" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-							type: "date",
-							value: values.rentDue ?? "",
-							onChange: (e) => onChange({ rentDue: e.target.value })
-						})]
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "pet-row",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Deposit" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-							value: values.deposit ?? "",
-							onChange: (e) => onChange({ deposit: e.target.value })
-						})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Still owed" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-							value: values.balance ?? "",
-							onChange: (e) => onChange({ balance: e.target.value })
-						})] })]
-					}),
-					onMoveOut ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-						className: "filter move-out",
-						type: "button",
-						onClick: onMoveOut,
-						children: "Move out"
-					}) : null
-				]
-			}),
-			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(PreviousTenants, {
-				values,
-				onChange
-			}),
-			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Fold, {
-				title: "Notice",
-				children: [
-					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-						className: "wiring-field",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Date" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-							type: "date",
-							value: values.noticeDate ?? "",
-							onChange: (e) => onChange({ noticeDate: e.target.value })
-						})]
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-						className: "wiring-field",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Note" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", {
-							rows: 3,
-							value: values.noticeNote ?? "",
-							onChange: (e) => onChange({ noticeNote: e.target.value })
-						})]
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-						className: "wiring-field",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Type" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("select", {
-							className: "mow-select",
-							value: noticeKind,
-							onChange: (e) => setNoticeKind(e.target.value),
-							children: NOTICE_KINDS.map(([id, label]) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
-								value: id,
-								children: label
-							}, id))
-						})]
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "notice-actions",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-							className: "filter",
-							type: "button",
-							onClick: () => printNotice(values, noticeKind),
-							children: "Print notice"
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-							className: "filter",
-							type: "button",
-							onClick: () => setNoticeOpen(true),
-							children: "Upload notice"
-						})]
-					}),
-					noticeForms[noticeKind]?.name ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-						className: "qb-note",
-						children: [
-							noticeTitle,
-							": ",
-							noticeForms[noticeKind]?.name
-						]
-					}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-						className: "qb-note",
-						children: [
-							"No ",
-							noticeTitle.toLowerCase(),
-							" uploaded yet."
-						]
-					})
-				]
-			})
-		] }) : null,
+						}),
+						values.leaseEnd ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: (() => {
+							const left = Math.round(((/* @__PURE__ */ new Date(`${values.leaseEnd}T00:00:00`)).getTime() - Date.now()) / 864e5);
+							return left < 0 ? `Ended ${Math.abs(left)} days ago` : `${left} day${left === 1 ? "" : "s"} left`;
+						})() }) : null
+					] })]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+					className: "wiring-field",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Rent due" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+						type: "date",
+						value: values.rentDue ?? "",
+						onChange: (e) => onChange({ rentDue: e.target.value })
+					})]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "pet-row",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Deposit" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+						value: values.deposit ?? "",
+						onChange: (e) => onChange({ deposit: e.target.value })
+					})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Still owed" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+						value: values.balance ?? "",
+						onChange: (e) => onChange({ balance: e.target.value })
+					})] })]
+				}),
+				onMoveOut ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+					className: "filter move-out",
+					type: "button",
+					onClick: onMoveOut,
+					children: "Move out"
+				}) : null
+			]
+		}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(PreviousTenants, {
+			values,
+			onChange
+		})] }) : null,
 		part === "personal" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Fold, {
 			title: "Emergency contact",
 			children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -16323,7 +18395,7 @@ function LotExtras({ values, onChange, onMoveOut, onRentRoll, part }) {
 				})] })]
 			})
 		}) : null,
-		part === "rent" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Fold, {
+		part === "rent" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Fold, {
 			title: "Eviction",
 			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
 				className: "wiring-field",
@@ -16340,7 +18412,80 @@ function LotExtras({ values, onChange, onMoveOut, onRentRoll, part }) {
 					onChange: (e) => onChange({ courtNote: e.target.value })
 				})]
 			})]
-		}) : null,
+		}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Fold, {
+			title: "Rent increase",
+			children: [
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+					className: "wiring-field",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Rent increase" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("select", {
+						className: "mow-select",
+						value: values.rentInc2027?.trim() ? "2027" : "2026",
+						onChange: (e) => {
+							if (e.target.value === "2026") onChange({ rentInc2026: values.rentInc2026?.trim() || "10" });
+							else onChange({
+								rentInc2027: values.rentInc2027?.trim() || "10",
+								lotRent: String(540 + Number(values.rentInc2027?.trim() || "10"))
+							});
+						},
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("option", {
+							value: "2026",
+							children: ["08/2026 · $", values.rentInc2026?.trim() || (values.status === "Empty" ? "0" : "10")]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("option", {
+							value: "2027",
+							children: [
+								"08/2027 · $",
+								values.rentInc2027?.trim() || "0",
+								" · adds to lot rent"
+							]
+						})]
+					})]
+				}),
+				values.rentInc2027?.trim() ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+					className: "wiring-field",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "08/2027 amount" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+						value: values.rentInc2027,
+						onChange: (e) => {
+							const amount = e.target.value;
+							onChange({
+								rentInc2027: amount,
+								lotRent: String(540 + (Number(amount.replace(/[^\d.]/g, "")) || 0))
+							});
+						}
+					})]
+				}) : null,
+				(values.rentHistory ?? []).length ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "late-fee",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+						className: "pet-title",
+						children: "Rent increase history"
+					}), values.rentHistory?.map((item, index) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+						item.when,
+						" · ",
+						item.year,
+						" · $",
+						item.amount
+					] }, index))]
+				}) : values.rentInc2026?.trim() ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "late-fee",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+						className: "pet-title",
+						children: "Rent increase history"
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: ["08/2026 · $", values.rentInc2026.trim()] })]
+				}) : null,
+				onRentRoll ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+					className: "filter",
+					type: "button",
+					onClick: onRentRoll,
+					children: "Rent increase"
+				}) : null,
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+					className: "filter",
+					type: "button",
+					onClick: () => printIncreaseLetter(values),
+					children: "Rent increase letter"
+				})
+			]
+		})] }) : null,
 		part === "empty" && values.status === "Empty" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 			className: "pet-block",
 			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
@@ -16359,43 +18504,29 @@ function LotExtras({ values, onChange, onMoveOut, onRentRoll, part }) {
 		}) : null,
 		part === "maintenance" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 			className: "pet-block",
-			children: [
-				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-					className: "pet-title",
-					children: "Maintenance log"
-				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-					className: "filter",
-					type: "button",
-					onClick: () => onChange({ maintLog: [{
-						id: String(Date.now()),
-						date: dayStamp(),
-						note: "",
-						done: ""
-					}, ...values.maintLog ?? []] }),
-					children: "Add job"
-				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", {
-					className: "maint-log",
-					children: sortedJobs(values.maintLog).map((job) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("li", { children: [
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-							type: "date",
-							value: parseDay(job.date),
-							onChange: (e) => onChange({ maintLog: updateJob(values.maintLog, job.id, { date: e.target.value }) })
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-							value: job.note,
-							placeholder: "What was wrong",
-							onChange: (e) => onChange({ maintLog: updateJob(values.maintLog, job.id, { note: e.target.value }) })
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-							type: "checkbox",
-							checked: job.done === "Yes",
-							onChange: (e) => onChange({ maintLog: updateJob(values.maintLog, job.id, { done: e.target.checked ? "Yes" : "" }) })
-						}), "Done"] })
-					] }, job.id))
-				})
-			]
+			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+				className: "pet-title",
+				children: "Maintenance log"
+			}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", {
+				className: "maint-log",
+				children: sortedJobs(values.maintLog).map((job) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("li", { children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+						type: "date",
+						value: parseDay(job.date),
+						onChange: (e) => onChange({ maintLog: updateJob(values.maintLog, job.id, { date: e.target.value }) })
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+						value: job.note,
+						placeholder: "What was wrong",
+						onChange: (e) => onChange({ maintLog: updateJob(values.maintLog, job.id, { note: e.target.value }) })
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+						type: "checkbox",
+						checked: job.done === "Yes",
+						onChange: (e) => onChange({ maintLog: updateJob(values.maintLog, job.id, { done: e.target.checked ? "Yes" : "" }) })
+					}), "Done"] })
+				] }, job.id))
+			})]
 		}) : null,
 		part === "home" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 			className: "pet-block",
@@ -16430,7 +18561,7 @@ function LotExtras({ values, onChange, onMoveOut, onRentRoll, part }) {
 				}) : null
 			]
 		}) : null,
-		part === "rent" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		part === "rent" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_jsx_runtime.Fragment, { children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 			className: "pet-block",
 			children: [
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
@@ -16483,6 +18614,81 @@ function LotExtras({ values, onChange, onMoveOut, onRentRoll, part }) {
 								children: "Remove"
 							})] }, `${doc.name}-${index}`))
 						})
+					]
+				})
+			]
+		}) }) : null,
+		part === "notice" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Fold, {
+			title: "Notice",
+			children: [
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+					className: "wiring-field",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Date" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+						type: "date",
+						value: values.noticeDate ?? "",
+						onChange: (e) => onChange({ noticeDate: e.target.value })
+					})]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+					className: "wiring-field",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Note" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", {
+						rows: 3,
+						value: values.noticeNote ?? "",
+						onChange: (e) => onChange({ noticeNote: e.target.value })
+					})]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+					className: "wiring-field",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Type" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("select", {
+						className: "mow-select",
+						value: noticeKind,
+						onChange: (e) => setNoticeKind(e.target.value),
+						children: NOTICE_KINDS.map(([id, label]) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
+							value: id,
+							children: label
+						}, id))
+					})]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "notice-actions",
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							className: "filter",
+							type: "button",
+							onClick: () => printNotice(values, noticeKind),
+							children: "Print notice"
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							className: "filter",
+							type: "button",
+							onClick: () => onChange({ notices: [{
+								at: (/* @__PURE__ */ new Date()).toISOString(),
+								kind: NOTICE_KINDS.find((item) => item[0] === noticeKind)?.[1] || "Notice",
+								note: values.noticeNote ?? ""
+							}, ...values.notices ?? []] }),
+							children: "Log notice"
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							className: "filter",
+							type: "button",
+							onClick: () => setNoticeOpen(true),
+							children: "Upload notice"
+						})
+					]
+				}),
+				noticeForms[noticeKind]?.name ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+					className: "qb-note",
+					children: [
+						noticeTitle,
+						": ",
+						noticeForms[noticeKind]?.name
+					]
+				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+					className: "qb-note",
+					children: [
+						"No ",
+						noticeTitle.toLowerCase(),
+						" uploaded yet."
 					]
 				})
 			]
@@ -16558,6 +18764,110 @@ function LotExtras({ values, onChange, onMoveOut, onRentRoll, part }) {
 			})
 		}) : null] }) : null
 	] });
+}
+function addMonths(date, months) {
+	const [y, m, d] = date.split("-").map(Number);
+	return new Date(y, m - 1 + months, d).toISOString().slice(0, 10);
+}
+function BouncedCheck({ values, onChange }) {
+	const [open, setOpen] = (0, import_react.useState)(false);
+	const [amount, setAmount] = (0, import_react.useState)(values.bouncedAmount ?? "");
+	const [date, setDate] = (0, import_react.useState)(values.bouncedDate ?? (/* @__PURE__ */ new Date()).toISOString().slice(0, 10));
+	const [number, setNumber] = (0, import_react.useState)(values.bouncedNumber ?? "");
+	const until = values.bouncedUntil ?? "";
+	const left = until ? Math.round(((/* @__PURE__ */ new Date(`${until}T00:00:00`)).getTime() - Date.now()) / 864e5) : null;
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		className: "late-dates",
+		children: [
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+				className: "filter",
+				type: "button",
+				onClick: () => setOpen(true),
+				children: "Bounced check"
+			}),
+			left != null && left >= 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+				"No personal checks until ",
+				until,
+				" · ",
+				left,
+				" day",
+				left === 1 ? "" : "s",
+				" left"
+			] }) : until ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+				"Personal checks allowed again as of ",
+				until,
+				"."
+			] }) : null,
+			values.bouncedCheck ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: values.bouncedCheck }) : null,
+			open ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+				className: "notice-pop",
+				role: "presentation",
+				onClick: () => setOpen(false),
+				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "notice-card",
+					role: "dialog",
+					"aria-label": "Bounced check",
+					onClick: (e) => e.stopPropagation(),
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+							className: "pet-title",
+							children: "Bounced check"
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+							className: "wiring-field",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Amount" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								value: amount,
+								onChange: (e) => setAmount(e.target.value)
+							})]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+							className: "wiring-field",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Date" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "date",
+								value: date,
+								onChange: (e) => setDate(e.target.value)
+							})]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+							className: "wiring-field",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Check number" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								value: number,
+								onChange: (e) => setNumber(e.target.value)
+							})]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "notice-actions",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								className: "filter",
+								type: "button",
+								onClick: () => {
+									const ends = /^\d{4}-\d{2}-\d{2}$/.test(date) ? addMonths(date, 12) : "";
+									onChange({
+										bouncedAmount: amount,
+										bouncedDate: date,
+										bouncedNumber: number,
+										bouncedUntil: ends,
+										bouncedCheck: [
+											amount && `$${amount}`,
+											date,
+											number && `#${number}`
+										].filter(Boolean).join(" · ")
+									});
+									setOpen(false);
+								},
+								children: "Start 12 months"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								className: "filter",
+								type: "button",
+								onClick: () => setOpen(false),
+								children: "Close"
+							})]
+						})
+					]
+				})
+			}) : null
+		]
+	});
 }
 function PetSelects({ dogs, cats, onChange }) {
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {

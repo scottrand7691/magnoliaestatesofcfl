@@ -131,7 +131,7 @@ var HEADERS = { TSS_SHELL: "X-TSS_SHELL" };
 * the dev styles URL for route-scoped CSS collection.
 */
 async function getStartManifest(matchedRoutes) {
-	const { tsrStartManifest } = await import("../_tanstack-start-manifest_v-DO97mk5Y.mjs");
+	const { tsrStartManifest } = await import("../_tanstack-start-manifest_v-D2O6DmPN.mjs");
 	const startManifest = tsrStartManifest();
 	let routes = startManifest.routes;
 	routes[rootRouteId];
@@ -155,6 +155,10 @@ var manifest = {
 		functionName: "saveBusinessTask_createServerFn_handler",
 		importer: () => import("./business.functions-C1wq1lMw.mjs")
 	},
+	"103749fd27fab981a6985417dcc78b84a1384aaa3835309c52db5b0b95b7e5a2": {
+		functionName: "liveRegister_createServerFn_handler",
+		importer: () => import("./master.functions-BdG8E_My.mjs")
+	},
 	"1925c895ac0841476583c81f943169d9c2408c84137bd32b94e4702282cc7b68": {
 		functionName: "deleteBusinessTask_createServerFn_handler",
 		importer: () => import("./business.functions-C1wq1lMw.mjs")
@@ -169,7 +173,7 @@ var manifest = {
 	},
 	"63b2278e80f850fb8a80f752dae9b14d45011a628e2335494e988a272f4c8a3d": {
 		functionName: "listVersions_createServerFn_handler",
-		importer: () => import("./master.functions-CPBL7onS.mjs")
+		importer: () => import("./master.functions-BdG8E_My.mjs")
 	},
 	"728d9011e139b7691e25ed4b000ca7249ef42843a601eb07b93fb0fb6d8402e3": {
 		functionName: "listBusinessAttachments_createServerFn_handler",
@@ -181,11 +185,11 @@ var manifest = {
 	},
 	"8a5c096e51c7fa1603bcbebdffe4f71a0c7c825cc457d059b29c650e22041394": {
 		functionName: "saveBills_createServerFn_handler",
-		importer: () => import("./master.functions-CPBL7onS.mjs")
+		importer: () => import("./master.functions-BdG8E_My.mjs")
 	},
 	"93f4e9998517322f949f4cdcf16a741c3e82df3147f942aeda823f14047ef63c": {
 		functionName: "readMaster_createServerFn_handler",
-		importer: () => import("./master.functions-CPBL7onS.mjs")
+		importer: () => import("./master.functions-BdG8E_My.mjs")
 	},
 	"a5927577ce861885ea3c00c3753b5f2ae9f213a553abe39b4337e148b1984362": {
 		functionName: "listBusinessTasks_createServerFn_handler",
@@ -193,11 +197,11 @@ var manifest = {
 	},
 	"a69e9ce8decaba572e2a0b279bb6090ff0d09bec755a1b4e3629e0bc1600ddf1": {
 		functionName: "writeMaster_createServerFn_handler",
-		importer: () => import("./master.functions-CPBL7onS.mjs")
+		importer: () => import("./master.functions-BdG8E_My.mjs")
 	},
 	"af7d6386af86ff7e1e46913c237d29b24079d16eb53d52c4d5130cae25c217c0": {
 		functionName: "saveMowings_createServerFn_handler",
-		importer: () => import("./master.functions-CPBL7onS.mjs")
+		importer: () => import("./master.functions-BdG8E_My.mjs")
 	},
 	"cfc0b9ac2b14c5ef3ff5442b1f586f4ea5aa8c4ee1b2c819abb5b52c9f8e7294": {
 		functionName: "listBusinessHistory_createServerFn_handler",
@@ -205,11 +209,11 @@ var manifest = {
 	},
 	"d369c18cc29680223a2bc5a4ac5ceadfe62a988c086856d0301f283a1c882af7": {
 		functionName: "saveBoard_createServerFn_handler",
-		importer: () => import("./master.functions-CPBL7onS.mjs")
+		importer: () => import("./master.functions-BdG8E_My.mjs")
 	},
 	"e6440476118fcdacc74a3fe14b5285fa6e88db22cd0c8c49c06f9cf6d20d1c9a": {
 		functionName: "restoreVersion_createServerFn_handler",
-		importer: () => import("./master.functions-CPBL7onS.mjs")
+		importer: () => import("./master.functions-BdG8E_My.mjs")
 	}
 };
 async function getServerFnById(id, access) {
@@ -1614,7 +1618,7 @@ var getBaseManifest = getProdBaseManifest;
 var createEarlyHintsForRequest = createEarlyHintsCollector;
 async function loadEntries() {
 	const [routerEntry, startEntry, pluginAdapters] = await Promise.all([
-		import("./router-WHgTxuks.mjs"),
+		import("./router-DO1ZPzVI.mjs"),
 		import("./start-5Z2QO8AU.mjs"),
 		import("./empty-plugin-adapters-D9UWiqvJ.mjs")
 	]);

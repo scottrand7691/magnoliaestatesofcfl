@@ -1,8 +1,9 @@
 import { o as __toESM } from "../_runtime.mjs";
 import { _ as createFileRoute, b as require_jsx_runtime, d as Scripts, f as HeadContent, g as lazyRouteComponent, h as Outlet, m as createRouter, q as require_react, v as createRootRoute, y as useRouter } from "../_libs/@tanstack/react-router+[...].mjs";
+import { r as getSql } from "./db-CtqT6S3p.mjs";
 import { L as string, N as number, P as object, R as union, j as literal } from "../_libs/@better-auth/core+[...].mjs";
 import { t as TriangleAlert } from "../_libs/lucide-react.mjs";
-//#region node_modules/.nitro/vite/services/ssr/assets/router-WHgTxuks.js
+//#region node_modules/.nitro/vite/services/ssr/assets/router-DO1ZPzVI.js
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
 var FALLBACK_MESSAGE = "An unexpected error occurred. Try reloading the page.";
@@ -330,7 +331,7 @@ function PreviewHostBridge() {
 	}, [router]);
 	return null;
 }
-var styles_default = "/assets/styles--Tpf1VGj.css";
+var styles_default = "/assets/styles-B9aPbXHd.css";
 function publicShareHost() {
 	const raw = String("").split(",")[0].trim().split(":")[0].toLowerCase();
 	if (!raw || !/^[a-z0-9.-]+$/.test(raw) || !raw.includes(".")) return "";
@@ -338,7 +339,7 @@ function publicShareHost() {
 	if (raw === "vercel.app" || raw.endsWith(".vercel.app") || raw === "vercel.com" || raw.endsWith(".vercel.com")) return "";
 	return raw;
 }
-var Route$1 = createRootRoute({
+var Route$2 = createRootRoute({
 	head: () => {
 		const host = publicShareHost();
 		const xBanner = host ? `https://${host}/x-banner.jpg` : "";
@@ -390,13 +391,45 @@ var Route$1 = createRootRoute({
 		] })]
 	})
 });
-var $$splitComponentImporter = () => import("./routes-LNSzKWpY.mjs");
-var rootRouteChildren = { IndexRoute: createFileRoute("/")({ component: lazyRouteComponent($$splitComponentImporter, "component") }).update({
-	id: "/",
-	path: "/",
-	getParentRoute: () => Route$1
-}) };
-var routeTree = Route$1._addFileChildren(rootRouteChildren)._addFileTypes();
+var $$splitComponentImporter = () => import("./routes-CaKGkj9e.mjs");
+var Route$1 = createFileRoute("/")({ component: lazyRouteComponent($$splitComponentImporter, "component") });
+async function readLiveBook() {
+	try {
+		const raw = (await (await getSql())`select book from magnolia_register where id = 1`)[0]?.book;
+		const book = typeof raw === "string" ? JSON.parse(raw) : raw;
+		if (book && Array.isArray(book.lots)) return book;
+	} catch {}
+	try {
+		const { readFile } = await import("node:fs/promises");
+		const { join } = await import("node:path");
+		for (const file of [join(process.cwd(), "data/magnolia-master.json"), join("/tmp", "data/magnolia-master.json")]) try {
+			const parsed = JSON.parse(await readFile(file, "utf8"));
+			if (parsed && Array.isArray(parsed.lots)) return parsed;
+		} catch {}
+	} catch {}
+	return { lots: [] };
+}
+var Route = createFileRoute("/api/register")({ server: { handlers: { GET: async () => {
+	const book = await readLiveBook();
+	return new Response(JSON.stringify(book), { headers: {
+		"content-type": "application/json",
+		"cache-control": "no-store",
+		"access-control-allow-origin": "*"
+	} });
+} } } });
+var rootRouteChildren = {
+	IndexRoute: Route$1.update({
+		id: "/",
+		path: "/",
+		getParentRoute: () => Route$2
+	}),
+	ApiRegisterRoute: Route.update({
+		id: "/api/register",
+		path: "/api/register",
+		getParentRoute: () => Route$2
+	})
+};
+var routeTree = Route$2._addFileChildren(rootRouteChildren)._addFileTypes();
 function getRouter() {
 	return createRouter({
 		routeTree,
