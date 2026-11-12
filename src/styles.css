@@ -1029,13 +1029,7 @@ h1 {
 }
 
 .lot.dim { opacity: 0.2; }
-.lot.occupied .lot-num { fill: #1d6b32; }
-.lot.renter .lot-num { fill: #148a38; }
-.lot.empty .lot-num { fill: #6b6b6b; }
-.lot.late .lot-num { fill: #ff5a00; }
-.lot.eviction .lot-num { fill: #e10600; }
-.lot.leak .lot-num { fill: #2f7bff; }
-.lot.notes .lot-num { fill: #b8860b; }
+.lot .lot-num { fill: #000; }
 
 .landmark rect {
   fill: transparent;
@@ -4780,6 +4774,7 @@ html[data-theme="dark"] body,
 .app[data-theme="dark"] .lot.eviction rect,
 .app[data-theme="dark"] .lot.eviction polygon { fill: #e10600; }
 .app[data-theme="dark"] .lot text { fill: #202124 !important; }
+.app[data-theme="dark"] .lot .lot-num { fill: #000 !important; }
 .app[data-theme="dark"] .lot.eviction text,
 .app[data-theme="dark"] .lot.late text,
 .app[data-theme="dark"] .lot.leak text { fill: #fff !important; }
@@ -5835,6 +5830,8 @@ html[data-theme="dark"] body,
 .nav-row label { display: flex; align-items: center; gap: 6px; text-transform: none; letter-spacing: 0; font-size: 14px; }
 .saved-mark { margin-left: 8px; font-style: normal; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #1d6b32; }
 .tab-dot { display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: #e10600; box-shadow: 0 0 0 2px #fff; vertical-align: 1px; }
+.tab-dot.meeting { background: #2f6bff; animation: tab-pop 1.2s ease-in-out infinite; }
+@keyframes tab-pop { 50% { transform: scale(1.35); } }
 .btn-save { background: #1d6b32 !important; color: #fff !important; }
 .btn-sync { background: #2f6bff !important; color: #fff !important; }
 .save-stamp { position: absolute; right: 12px; bottom: 10px; z-index: 4; padding: 3px 8px; border-radius: 999px; background: rgb(255 255 255 / 86%); color: var(--color-muted); font-size: 11px; border: 1px solid var(--color-line); }

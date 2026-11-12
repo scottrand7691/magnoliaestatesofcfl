@@ -2707,14 +2707,28 @@ function Home() {
         document.querySelector<HTMLInputElement>(".search")?.focus();
         return;
       }
-      if (event.altKey && event.key.toLowerCase() === "k") {
+      if (event.altKey && event.key.toLowerCase() === "k" || event.altKey && event.key.toLowerCase() === "l") {
         event.preventDefault();
-        stepLot(-1);
-        return;
-      }
-      if (event.altKey && event.key.toLowerCase() === "l") {
-        event.preventDefault();
-        stepLot(1);
+        const dir = event.key.toLowerCase() === "l" ? 1 : -1;
+        const matches = visibleRef.current;
+        if (queryRef.current.trim() && matches.length > 1) {
+          const at = ((matchAtRef.current + dir) % matches.length + matches.length) % matches.length;
+          const target = matches[at];
+          setMatchAt(at);
+          setSelected(target.id);
+          setView("map");
+          setMain(true);
+          window.requestAnimationFrame(() => {
+            document.querySelector(`[data-lot-id="${target.id}"]`)?.scrollIntoView({ block: "center", inline: "center", behavior: "smooth" });
+          });
+          return;
+        }
+        const order = [0, 1, 2, 3] as const;
+        const now = mapRef.current.main ? 0 : mapRef.current.sheet;
+        const next = order[(order.indexOf(now as 0 | 1 | 2 | 3) + dir + order.length) % order.length];
+        setView("map");
+        if (next === 0) setMain(true);
+        else { setMain(false); setSheet(next); }
         return;
       }
       const tag = (event.target as HTMLElement | null)?.tagName;
@@ -2981,6 +2995,26 @@ function Home() {
 
   function saveLot(next: Lot) {
     const prevLot = lotsRef.current.find((item) => item.id === next.id);
+    if (manager && prevLot) {
+      const skip = new Set(["id", "managerRequest", "residentRequest", "history", "changeLog"]);
+      const patch: Partial<Lot> = { ...(prevLot.managerRequest?.patch ?? {}) };
+      for (const key of Object.keys(next) as (keyof Lot)[]) {
+        if (skip.has(key as string)) continue;
+        if (JSON.stringify(prevLot[key] ?? "") !== JSON.stringify(next[key] ?? "")) (patch as Record<string, unknown>)[key] = next[key];
+      }
+      const held = { ...prevLot, managerRequest: Object.keys(patch).length ? { at: new Date().toISOString(), by: managerName || "Manager", patch } : null };
+      dirtyRef.current = true;
+      editSeq.current += 1;
+      sessionChanged.add(held.id);
+      setLots((prev) => {
+        const nextLots = prev.map((item) => (item.id === held.id ? held : item));
+        lotsRef.current = nextLots;
+        if (hydratedRef.current) rememberLots(nextLots);
+        return nextLots;
+      });
+      setQbNote("Sent to the landlord for approval.");
+      return;
+    }
     const parkRate = lotsRef.current.find((item) => !isOutsideLot(item) && item.status === "Occupied" && (item.lotRent ?? "").trim())?.lotRent?.trim() || "540";
     const draft = !isOutsideLot(next) && next.status === "Occupied" && !(next.lotRent ?? "").trim() ? { ...next, lotRent: parkRate } : next;
     const lotRentChanged = Boolean(prevLot && (prevLot.lotRent ?? "").trim() && draft.status === "Occupied" && (prevLot.lotRent ?? "") !== (draft.lotRent ?? ""));
@@ -3058,6 +3092,36 @@ function Home() {
   const visible = useMemo(() => {
     return lots.filter((lot) => (filter.length === 0 || filter.some((item) => matchesFilter(lot, item))) && matches(lot, query));
   }, [lots, filter, query]);
+  const queryRef = useRef(query);
+  queryRef.current = query;
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const matchAtRef = useRef(matchAt);
+  matchAtRef.current = matchAt;
+  const mapRef = useRef({ main, sheet });
+  mapRef.current = { main, sheet };
+  const [meetingNew, setMeetingNew] = useState(false);
+  useEffect(() => {
+    const seenKey = "magnolia-meeting-seen";
+    const check = () => {
+      const notes = loadBoard();
+      const newest = notes.find((note) => note.kind === "message" || note.kind === "sticky");
+      if (!newest) { setMeetingNew(false); return; }
+      const seen = localStorage.getItem(seenKey) ?? "";
+      setMeetingNew(newest.id !== seen);
+    };
+    check();
+    const beat = window.setInterval(check, 4000);
+    window.addEventListener("storage", check);
+    return () => { window.clearInterval(beat); window.removeEventListener("storage", check); };
+  }, []);
+  useEffect(() => {
+    if (view !== "meeting") return;
+    const notes = loadBoard();
+    const newest = notes.find((note) => note.kind === "message" || note.kind === "sticky");
+    if (newest) localStorage.setItem("magnolia-meeting-seen", newest.id);
+    setMeetingNew(false);
+  }, [view]);
   const todoDueToday = useMemo(() => {
     const today = dayStamp();
     return buildTodo(lots).some((item) => item.date && item.date <= today);
@@ -3076,6 +3140,12 @@ function Home() {
     setSelected(target.id);
     setView("map");
     setMain(true);
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        const node = document.querySelector(`[data-lot-id="${target.id}"]`);
+        node?.scrollIntoView({ block: "center", inline: "center", behavior: "smooth" });
+      });
+    });
   }, [sig, query, filter, visible]);
 
   const choose = useCallback((id: string) => {
@@ -3246,7 +3316,7 @@ function Home() {
       {remoteAsk ? (
         <div className="remote-note" role="status">
           <p className="pet-title">Saved on another computer</p>
-          <p>Manager edits are already applied. This is the warning.</p>
+          <p>A manager sent a change. Approve it to apply it.</p>
           <p>{remoteAsk.saved ? new Date(remoteAsk.saved).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Just now"}</p>
           {remoteLines.map((line) => <p key={line}>{line}</p>)}
           <div className="plant-row">
@@ -3255,6 +3325,17 @@ function Home() {
           </div>
         </div>
       ) : null}
+      {showMoney ? (() => {
+        const ask = lots.find((item) => item.managerRequest);
+        if (!ask?.managerRequest) return null;
+        return (
+          <ManagerChangePopup
+            lot={ask}
+            onApprove={() => saveLot({ ...ask, ...ask.managerRequest!.patch, managerRequest: null })}
+            onDeny={() => saveLot({ ...ask, managerRequest: null })}
+          />
+        );
+      })() : null}
       <svg className="icon-defs" width="0" height="0" aria-hidden="true">
         <defs>
           <pattern id="maintStripes" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -3498,6 +3579,7 @@ function Home() {
                   <button key={id} className="tab" type="button" role="tab" data-view={id} aria-pressed={view === id} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setFinanceView(false); setView(id as typeof view); }}>
                     {label}
                     {id === "todo" && typeof todoDueToday !== "undefined" && todoDueToday ? <i className="tab-dot" aria-label="Due today" /> : null}
+                    {id === "meeting" && meetingNew ? <i className="tab-dot meeting" aria-label="New message" /> : null}
                   </button>
                 );
               })}
@@ -5357,6 +5439,7 @@ function LotPanel({ lot, lots, onSave, onCommit, onOpen, onRentRoll, onAlert, fo
           if (panelRef.current) scrollRef.current = panelRef.current.scrollTop;
         }}
       >
+      {current.managerRequest && manager ? <p className="resident-note">Waiting on the landlord to approve this change.</p> : null}
       {current.residentRequest && !manager && !resident ? <ResidentApproval lot={current} onSave={save} /> : null}
       {current.managerRequest && !manager ? <ManagerApproval lot={current} onSave={save} /> : null}
       <div className="lot-head">
