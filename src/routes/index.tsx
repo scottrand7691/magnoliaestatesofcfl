@@ -263,22 +263,14 @@ function bookRichness(lots: Lot[]) {
   return lots.reduce((count, lot) => count + keys.filter((key) => String(lot[key] ?? "").trim()).length, 0);
 }
 
-const HARD_COPY = "https://raw.githubusercontent.com/scottrand7691/mag-estates-master-app/main/magnolia-register.json";
-
 async function sharedBook(): Promise<RegisterBook | null> {
-  let github: RegisterBook | null = null;
   try {
-    const res = await fetch(`${HARD_COPY}?v=${Date.now()}`, { cache: "no-store" });
-    if (res.ok) {
-      const book = (await res.json()) as RegisterBook;
-      if (book?.lots?.length) github = book;
-    }
+    const server = (await readMaster()) as RegisterBook | null;
+    if (server?.lots?.length) return server;
   } catch {
-    github = null;
+    /* the preview copy is not ready */
   }
-  let server: RegisterBook | null = null;
-  try { server = (await readMaster()) as RegisterBook | null; } catch { server = null; }
-  return newerRegister(github, server);
+  return publishedBook();
 }
 
 async function playNotice(kind: "ok" | "bad") {
@@ -2705,20 +2697,25 @@ function Home() {
 
 
 
+  const handledAsks = useRef(new Set<string>());
+  function askKey(lot: { id: string; managerRequest?: { at?: string } | null; residentRequest?: { at?: string } | null }) {
+    return `${lot.id}|${lot.managerRequest?.at ?? ""}|${lot.residentRequest?.at ?? ""}`;
+  }
+
   useEffect(() => {
     if (!hydrated || !showMoney) return;
     let cancel = false;
     const look = async () => {
       const shared = await sharedBook();
       if (cancel || !shared?.lots?.length) return;
-      const incoming = (shared.lots as Lot[]).filter((lot) => (lot.managerRequest?.patch && Object.keys(lot.managerRequest.patch).length) || lot.residentRequest);
+      const incoming = (shared.lots as Lot[]).filter((lot) => ((lot.managerRequest?.patch && Object.keys(lot.managerRequest.patch).length) || lot.residentRequest) && !handledAsks.current.has(askKey(lot)));
       if (!incoming.length) return;
       setLots((prev) => {
         const byId = new Map(incoming.map((lot) => [lot.id, lot]));
         let changed = false;
         const next = prev.map((lot) => {
           const ask = byId.get(lot.id);
-          if (!ask) return lot;
+          if (!ask || handledAsks.current.has(askKey(ask))) return lot;
           const sameManager = JSON.stringify(lot.managerRequest ?? null) === JSON.stringify(ask.managerRequest ?? null);
           const sameResident = JSON.stringify(lot.residentRequest ?? null) === JSON.stringify(ask.residentRequest ?? null);
           if (sameManager && sameResident) return lot;
@@ -2743,17 +2740,15 @@ function Home() {
     reportSync("saving");
     setHardState("saving");
     const book = masterPayload(lotsRef.current, lotsRef.current.map((lot) => lot.id));
-    const token = (() => { try { return localStorage.getItem("magnolia-github-token") || ""; } catch { return ""; } })();
-    void writeMaster({ data: { ...book, replace: true, token } }).then((result) => {
+    void writeMaster({ data: { ...book, replace: true } }).then(() => {
       reportSync("synced");
       setHardState("saved");
       setHardAt(new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }));
-      setQbNote(result.github ? "Saved. The other computer can Sync." : "Saved on this app. Paste a GitHub token under Backup, then Save again, so the other computer can Sync.");
+      setQbNote("Saved the hard copy.");
     }).catch((err) => {
       reportSync("offline");
       setHardState("failed");
-      const message = err instanceof Error ? err.message : "The hard copy was not written.";
-      setQbNote(/spawn gh|ENOENT/i.test(message) ? "Save does not need the GitHub app. Paste a token under Backup and Save again." : message);
+      setQbNote(err instanceof Error ? err.message : "The hard copy was not written.");
     });
   }
 
@@ -3016,17 +3011,17 @@ function Home() {
         </div>
       ) : null}
       {showMoney ? (() => {
-        const managerAsk = lots.find((lot) => lot.managerRequest?.patch && Object.keys(lot.managerRequest.patch).length);
+        const managerAsk = lots.find((lot) => lot.managerRequest?.patch && Object.keys(lot.managerRequest.patch).length && !handledAsks.current.has(askKey(lot)));
         if (managerAsk) {
           return (
             <ManagerChangePopup
               lot={managerAsk}
-              onApprove={() => saveLot({ ...managerAsk, ...managerAsk.managerRequest!.patch, managerRequest: null, changeLog: [{ at: new Date().toISOString(), by: managerAsk.managerRequest?.by || "Manager", action: "approved", summary: Object.keys(managerAsk.managerRequest?.patch ?? {}).slice(0, 6).join(", ") || "Change" }, ...(managerAsk.changeLog ?? [])] })}
-              onDeny={() => saveLot({ ...managerAsk, managerRequest: null, changeLog: [{ at: new Date().toISOString(), by: managerAsk.managerRequest?.by || "Manager", action: "denied", summary: Object.keys(managerAsk.managerRequest?.patch ?? {}).slice(0, 6).join(", ") || "Change" }, ...(managerAsk.changeLog ?? [])] })}
+              onApprove={() => { handledAsks.current.add(askKey(managerAsk)); saveLot({ ...managerAsk, ...managerAsk.managerRequest!.patch, managerRequest: null, changeLog: [{ at: new Date().toISOString(), by: managerAsk.managerRequest?.by || "Manager", action: "approved", summary: Object.keys(managerAsk.managerRequest?.patch ?? {}).slice(0, 6).join(", ") || "Change" }, ...(managerAsk.changeLog ?? [])] }); }}
+              onDeny={() => { handledAsks.current.add(askKey(managerAsk)); saveLot({ ...managerAsk, managerRequest: null, changeLog: [{ at: new Date().toISOString(), by: managerAsk.managerRequest?.by || "Manager", action: "denied", summary: Object.keys(managerAsk.managerRequest?.patch ?? {}).slice(0, 6).join(", ") || "Change" }, ...(managerAsk.changeLog ?? [])] }); }}
             />
           );
         }
-        const residentAsk = lots.find((lot) => lot.residentRequest);
+        const residentAsk = lots.find((lot) => lot.residentRequest && !handledAsks.current.has(askKey(lot)));
         if (!residentAsk?.residentRequest) return null;
         const ask = residentAsk.residentRequest;
         const guests = [...(residentAsk.guests ?? [])];
@@ -3037,7 +3032,7 @@ function Home() {
         return (
           <ResidentChangePopup
             lot={residentAsk}
-            onApprove={() => saveLot({
+            onApprove={() => { handledAsks.current.add(askKey(residentAsk)); saveLot({
               ...residentAsk,
               name: ask.name,
               phone: ask.phone,
@@ -3051,8 +3046,8 @@ function Home() {
               guests,
               guest: guests.length ? String(Math.min(guests.length, 5)) : residentAsk.guest,
               residentRequest: null,
-            })}
-            onDeny={() => saveLot({ ...residentAsk, residentRequest: null })}
+            }); }}
+            onDeny={() => { handledAsks.current.add(askKey(residentAsk)); saveLot({ ...residentAsk, residentRequest: null }); }}
           />
         );
       })() : null}
@@ -3335,19 +3330,7 @@ function Home() {
                 <div className="map-drop" role="menu">
                   <button type="button" onClick={() => { saveNow(); setBackupOpen(false); }} disabled={hardState === "saving"}>{hardState === "saving" ? "Saving…" : "Save"}</button>
                   <button type="button" onClick={() => { syncNow(); setBackupOpen(false); }} disabled={hardState === "saving"}>{hardState === "saving" ? "Loading…" : "Sync"}</button>
-                  <label className="sync-status">
-                    GitHub token
-                    <input
-                      type="password"
-                      autoComplete="off"
-                      placeholder="Paste a token, then Save"
-                      defaultValue={typeof window === "undefined" ? "" : localStorage.getItem("magnolia-github-token") || ""}
-                      onChange={(event) => {
-                        try { localStorage.setItem("magnolia-github-token", event.target.value.trim()); } catch { /* Save will ask again */ }
-                      }}
-                    />
-                  </label>
-                  <p className="sync-status">{hardState === "saved" ? (qbNote || `Hard copy saved ${hardAt}`) : hardState === "loaded" ? `Hard copy loaded ${hardAt}` : hardState === "failed" ? (qbNote || "Hard copy failed") : syncState === "synced" ? "Synced to the office computer." : syncState === "offline" ? "Saved on this device." : "Save writes the hard copy. Sync pulls it."}</p>
+                  <p className="sync-status">{hardState === "saved" ? `Hard copy saved ${hardAt}` : hardState === "loaded" ? `Hard copy loaded ${hardAt}` : hardState === "failed" ? (qbNote || "Hard copy failed") : syncState === "synced" ? "Synced to the office computer." : syncState === "offline" ? "Saved on this device." : "Save writes the hard copy. Sync pulls it."}</p>
                 </div>
               ) : null}
             </div>

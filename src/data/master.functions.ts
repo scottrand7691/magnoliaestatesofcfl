@@ -12,7 +12,6 @@ export type MasterBook = {
   store?: Record<string, string>;
   changedIds?: string[];
   replace?: boolean;
-  token?: string;
 };
 
 function quietStore(store: Record<string, string> | undefined) {
@@ -87,9 +86,7 @@ async function readSharedBook(): Promise<MasterBook | null> {
 const SHARED_REPO = "scottrand7691/mag-estates-master-app";
 const SHARED_PATH = "magnolia-register.json";
 
-async function githubToken(passed?: string) {
-  const given = passed?.trim();
-  if (given) return given;
+async function githubToken() {
   return process.env.GH_TOKEN || process.env.GITHUB_TOKEN || "";
 }
 
@@ -115,8 +112,8 @@ async function putHardCopy(token: string, body: string, sha?: string) {
   return put;
 }
 
-async function publishToGithub(book: MasterBook, passed?: string) {
-  const token = await githubToken(passed);
+async function publishToGithub(book: MasterBook) {
+  const token = await githubToken();
   if (!token) return false;
   const headers = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "magnolia-estates" };
   const current = await fetch(`https://api.github.com/repos/${SHARED_REPO}/contents/${SHARED_PATH}`, { headers });
@@ -246,14 +243,13 @@ export const writeMaster = createServerFn({ method: "POST" })
       store,
       changedIds: Array.isArray((data as MasterBook).changedIds) ? (data as MasterBook).changedIds.filter((id) => typeof id === "string") : undefined,
       replace: (data as MasterBook).replace === true,
-      token: typeof (data as { token?: string }).token === "string" ? (data as { token?: string }).token.trim() : "",
     };
   })
   .handler(async ({ data }) => {
     if (data.replace) {
       const book = { saved: data.saved, lots: data.lots, bills: data.bills, mowings: data.mowings, board: data.board, store: data.store };
       let github = false;
-      try { github = await publishToGithub(book, data.token); } catch { github = false; }
+      try { github = await publishToGithub(book); } catch { github = false; }
       try {
         await archiveBook(data);
         await writeSharedBook(book);
@@ -304,7 +300,7 @@ export const writeMaster = createServerFn({ method: "POST" })
       try { await archiveBook(current); } catch { /* a failed archive should not block the save */ }
       const savedBook = { saved: data.saved, lots: merged, bills: data.bills ?? current.bills, mowings: data.mowings ?? current.mowings, board: data.board ?? current.board, store };
       await writeSharedBook(savedBook);
-      try { await publishToGithub(savedBook, data.token); } catch { /* the office copy is already saved */ }
+      try { await publishToGithub(savedBook); } catch { /* the office copy is already saved */ }
       return { ok: true as const, count: merged.length };
     }
     await writeSharedBook({ saved: data.saved, lots: data.lots, bills: data.bills, mowings: data.mowings, board: data.board, store: data.store });

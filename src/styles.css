@@ -811,11 +811,11 @@ h1 {
 
 .lot.occupied rect,
 .lot.occupied polygon {
-  fill: rgb(120 196 145 / 10%);
+  fill: #eef6ec;
 }
 .lot.renter rect,
 .lot.renter polygon {
-  fill: rgb(73 163 101 / 22%);
+  fill: #c5ddc6;
 }
 
 .lot.empty rect,
@@ -4660,7 +4660,7 @@ html[data-theme="dark"] body,
 .app[data-theme="dark"] .lot rect,
 .app[data-theme="dark"] .lot polygon { fill: #f4f1ea; }
 .app[data-theme="dark"] .lot.occupied rect,
-.app[data-theme="dark"] .lot.occupied polygon { fill: #dce8da; }
+.app[data-theme="dark"] .lot.occupied polygon { fill: #eef6ec; }
 .app[data-theme="dark"] .lot.empty rect,
 .app[data-theme="dark"] .lot.empty polygon { fill: #d5d5d5; }
 .app[data-theme="dark"] .lot.open rect,
@@ -5354,7 +5354,7 @@ html[data-theme="dark"] body,
 .swatch.lease { background: #b0cdf5; }
 .swatch.deposit { background: #f5aaaa; }
 
-.swatch.owner { background: #dce8da; }
+.swatch.owner { background: #eef6ec; }
 .swatch.renter { background: #c5ddc6; }
 
 .app[data-theme="dark"] .lot.renter rect,
