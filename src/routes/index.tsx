@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type FormEvent } from "react";
+import { Component, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type FormEvent } from "react";
 import { KeyMark, PersonMark, PlatMap, SHEET_COPY, SprayMark, type SheetId } from "@/components/plat-maps";
 import { AuditLog, logAudit, setAuditUser } from "@/components/wednesday/audit";
 import { HandymanBoard } from "@/components/wednesday/handyman";
@@ -13,6 +13,24 @@ import { listVersions, liveRegister, readMaster, restoreVersion, saveBills, save
 import { addBusinessAttachment, deleteBusinessAttachment, deleteBusinessTask, listBusinessAttachments, listBusinessHistory, listBusinessTasks, readBusinessAttachment, saveBusinessTask, type BusinessAttachment, type BusinessHistoryEntry, type BusinessTask } from "@/data/business.functions";
 
 export const Route = createFileRoute("/")({ component: Home });
+
+function safe(value: unknown): string {
+  return typeof value === "string" ? value : value == null ? "" : String(value);
+}
+
+class LotGuard extends Component<{ children: ReactNode }, { failed: boolean; message: string }> {
+  state = { failed: false, message: "" };
+  static getDerivedStateFromError(error: unknown) {
+    return { failed: true, message: error instanceof Error ? error.message : "Unknown error" };
+  }
+  componentDidCatch(error: unknown) {
+    console.error("Lot window failed", error);
+  }
+  render() {
+    if (this.state.failed) return <p className="qb-note">This lot failed. {this.state.message}</p>;
+    return this.props.children;
+  }
+}
 
 const STORAGE_KEY = "magnolia-lot-edits";
 const DIRTY_KEY = "magnolia-lot-dirty";
@@ -96,6 +114,14 @@ function maintenancePassword() {
   }
 }
 
+function managerPassword() {
+  try {
+    return localStorage.getItem("magnolia-manager-pass") || "manager";
+  } catch {
+    return "manager";
+  }
+}
+
 function landlordPassword() {
   try {
     const saved = localStorage.getItem(LANDLORD_KEY);
@@ -109,8 +135,8 @@ function landlordPassword() {
   }
 }
 
-function formatPhone(value: string) {
-  let digits = value.replace(/\D/g, "");
+function formatPhone(value?: string) {
+  let digits = (value ?? "").replace(/\D/g, "");
   if (digits.length === 11 && digits.startsWith("1")) digits = digits.slice(1);
   digits = digits.slice(0, 10);
   if (!digits) return "";
@@ -143,14 +169,14 @@ function joinLate(dates: string[]) {
   return dates.map((item) => item.trim()).filter(Boolean).join(", ");
 }
 
-function phoneValid(value: string) {
-  return value.replace(/\D/g, "").length === 10 || value.replace(/\D/g, "").length === 0;
+function phoneValid(value?: string) {
+  return (value ?? "").replace(/\D/g, "").length === 10 || (value ?? "").replace(/\D/g, "").length === 0;
 }
 
 function residentPassword(lot: Lot) {
   const custom = (lot.residentPass ?? "").trim();
   if (custom) return custom;
-  const person = nameParts((lot.name.split(/\s*\/\s*/)[0] ?? "").trim());
+  const person = nameParts(((lot.name ?? "").split(/\s*\/\s*/)[0] ?? "").trim());
   const first = person.first.replace(/[^A-Za-z]/g, "").charAt(0).toUpperCase();
   const last = person.last.replace(/[^A-Za-z]/g, "").charAt(0).toUpperCase();
   const four = (lot.phone ?? "").replace(/\D/g, "").slice(-4);
@@ -160,7 +186,33 @@ function residentPassword(lot: Lot) {
 const STORAGE_AT = "magnolia-lot-edits-at";
 const TODO_DONE_KEY = "magnolia-todo-done";
 const TODO_RANK_KEY = "magnolia-todo-rank";
+const NAV_KEY = "magnolia-nav";
 const MAP_KEY = "magnolia-last-map";
+const NAV_TABS = [
+  ["home", "Home"],
+  ["meeting", "Meeting"],
+  ["todo", "To-Do"],
+  ["cameras", "Cameras"],
+  ["mow", "Mow"],
+  ["business", "Business"],
+  ["handyman", "Maintenance"],
+  ["plant", "Treatment Plant"],
+  ["vendors", "Vendors"],
+  ["register", "Register"],
+] as const;
+
+function loadNav() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(NAV_KEY) ?? "null") as { order?: string[]; hidden?: string[] } | null;
+    const known = NAV_TABS.map(([id]) => id);
+    const order = Array.isArray(raw?.order) ? raw.order.filter((id) => known.includes(id as (typeof known)[number])) : [];
+    for (const id of known) if (!order.includes(id)) order.push(id);
+    const hidden = Array.isArray(raw?.hidden) ? raw.hidden.filter((id) => known.includes(id as (typeof known)[number])) : [];
+    return { order, hidden };
+  } catch {
+    return { order: NAV_TABS.map(([id]) => id), hidden: [] as string[] };
+  }
+}
 const CAMERA_KEY = "magnolia-camera-office";
 const PLANT_CAMERA_KEY = "magnolia-camera-plant";
 const ALARM_KEY = "magnolia-alarm-plant";
@@ -186,7 +238,15 @@ function lotChangeText(prev: Lot | undefined, next: Lot) {
 
 function rememberLots(lots: Lot[], savedAt?: string) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(lots));
+    const slim = lots.map((lot) => {
+      const next: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(lot)) {
+        if (value == null || value === "" || (Array.isArray(value) && value.length === 0)) continue;
+        next[key] = value;
+      }
+      return next;
+    });
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(slim));
     if (savedAt) {
       localStorage.setItem(STORAGE_AT, savedAt);
       localStorage.removeItem(DIRTY_KEY);
@@ -227,17 +287,43 @@ function listFromStore(store: Record<string, string>, key: string) {
 function masterPayload(lots: Lot[], changedIds?: string[]) {
   const store = collectStore();
   const saved = new Date().toISOString();
-  store["magnolia-lot-edits"] = JSON.stringify(lots);
+  const slim = lots.map((lot) => ({
+    ...lot,
+    photo: "",
+    lease: lot.lease?.name ? { name: lot.lease.name, data: "" } : null,
+    rulesReceipt: lot.rulesReceipt?.name ? { name: lot.rulesReceipt.name, data: "" } : null,
+    background: lot.background?.name ? { name: lot.background.name, data: "" } : null,
+    noticeFile: lot.noticeFile?.name ? { name: lot.noticeFile.name, data: "" } : null,
+    otherDocs: Array.isArray(lot.otherDocs) ? lot.otherDocs.map((doc) => ({ ...doc, data: "" })) : [],
+  }));
+  store["magnolia-lot-edits"] = JSON.stringify(slim);
   store["magnolia-lot-edits-at"] = saved;
   return {
     saved,
-    lots,
+    lots: slim,
     bills: listFromStore(store, "magnolia-park-bills"),
     mowings: listFromStore(store, "magnolia-mow-rounds"),
     board: listFromStore(store, "magnolia-meeting-board"),
     store,
     changedIds,
   };
+}
+
+function friendlyNet(err: unknown, fallback: string) {
+  const raw = err instanceof Error ? err.message : "";
+  if (/ENOENT|fetch|network|failed to fetch|aborted|timeout|offline|ECONN|503|502|500/i.test(raw)) return fallback;
+  if (!raw || raw.length > 140) return fallback;
+  return raw;
+}
+
+async function tryTwice<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (err) {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) throw err;
+    await new Promise((resolve) => window.setTimeout(resolve, 700));
+    return work();
+  }
 }
 
 async function hostUp() {
@@ -285,28 +371,18 @@ function changedLots(current: Lot[], incoming: Lot[]) {
   }
   return lines.slice(0, 8);
 }
-const HARD_COPY = "https://raw.githubusercontent.com/scottrand7691/mag-estates-master-app/main/magnolia-register.json";
+const EMPTY_LOTS: Lot[] = [];
 const LIVE_HOSTS = ["https://apple-opal-jade-beam.grok.me"];
 
 async function officeBook(): Promise<RegisterBook | null> {
   let server: RegisterBook | null = null;
   try { server = (await readMaster()) as RegisterBook | null; } catch { server = null; }
+  if (server?.lots?.length) return server;
   try {
     const live = (await liveRegister()) as RegisterBook | null;
-    server = newerRegister(server, live);
-  } catch { /* the local office copy is enough */ }
-  const hosts = [...LIVE_HOSTS];
-  if (typeof window !== "undefined" && window.location.hostname.endsWith(".grok.me") && !hosts.includes(window.location.origin)) hosts.push(window.location.origin);
-  for (const host of hosts) {
-    if (typeof window !== "undefined" && host === window.location.origin) continue;
-    try {
-      const res = await fetch(`${host}/api/register?v=${Date.now()}`, { cache: "no-store" });
-      if (!res.ok) continue;
-      const book = (await res.json()) as RegisterBook;
-      server = newerRegister(server, book?.lots?.length ? book : null);
-    } catch { /* that computer is not reachable */ }
-  }
-  return newerRegister(server, await sharedBook());
+    if (live?.lots?.length) return live;
+  } catch { /* the database copy is the one that counts */ }
+  return sharedBook();
 }
 
 async function sharedBook(): Promise<RegisterBook | null> {
@@ -362,12 +438,10 @@ function newerRegister(left: RegisterBook | null, right: RegisterBook | null) {
 }
 
 async function readRegister(): Promise<RegisterBook | null> {
-  const shared = await sharedBook();
-  if (shared?.lots?.length) return shared;
   let server: RegisterBook | null = null;
   try { server = (await readMaster()) as RegisterBook | null; } catch { server = null; }
-  const published = await publishedBook();
-  return newerRegister(server, published);
+  if (server?.lots?.length) return server;
+  return sharedBook();
 }
 
 async function pushMaster(lots: Lot[], changedIds?: string[], replace = false) {
@@ -423,6 +497,18 @@ function loadLots(): Lot[] {
   }
 }
 
+function printOnce(win: Window, delay = 200) {
+  let printed = false;
+  const go = () => {
+    if (printed || win.closed) return;
+    printed = true;
+    win.focus();
+    win.print();
+  };
+  if (win.document.readyState === "complete") setTimeout(go, delay);
+  else win.onload = () => setTimeout(go, delay);
+}
+
 function printPhoneList(items: Lot[]) {
   holdSyncUntil = Date.now() + 20000;
   const win = window.open("", "_blank");
@@ -452,20 +538,7 @@ function printPhoneList(items: Lot[]) {
     </tbody></table>
   </body></html>`);
   win.document.close();
-  let started = false;
-  const go = () => {
-    if (started || win.closed) return;
-    started = true;
-    holdSyncUntil = Date.now() + 20000;
-    win.focus();
-    const done = () => {
-      holdSyncUntil = Date.now() + 1000;
-    };
-    win.addEventListener("afterprint", done, { once: true });
-    win.print();
-  };
-  if (win.document.readyState === "complete") setTimeout(go, 200);
-  else win.onload = () => setTimeout(go, 200);
+  printOnce(win);
 }
 
 function printTodo(items: { lot: string; address: string; street: string; name: string; notes: string; text: string; date: string; done: boolean }[]) {
@@ -504,13 +577,7 @@ function printTodo(items: { lot: string; address: string; street: string; name: 
     ${rows || "<p>Nothing on the list.</p>"}
   </body></html>`);
   win.document.close();
-  const go = () => {
-    if (win.closed) return;
-    win.focus();
-    win.print();
-  };
-  win.onload = () => setTimeout(go, 200);
-  setTimeout(go, 500);
+  printOnce(win);
 }
 
 const MAP_PRINT_CSS = `
@@ -520,7 +587,8 @@ const MAP_PRINT_CSS = `
   svg { width: 100% !important; height: auto !important; max-height: none !important; display: block; background: #fff !important; }
   svg text, .street-label { font-family: "Avenir Next", "Segoe UI", sans-serif; fill: #1c1916 !important; }
   .lot rect, .lot polygon { fill: #f6f3ec; stroke: #000; stroke-width: 1.9; }
-  .lot.occupied rect, .lot.occupied polygon { fill: rgb(40 175 80 / 14%); }
+  .lot.occupied rect, .lot.occupied polygon { fill: #dde6dc; }
+  .lot.renter rect, .lot.renter polygon { fill: #c9dac9; }
   .lot.empty rect, .lot.empty polygon { fill: #b5b5b5; }
   .lot.open rect, .lot.open polygon { fill: #fff; }
   .lot.notes rect, .lot.notes polygon { fill: #fff200; }
@@ -533,8 +601,7 @@ const MAP_PRINT_CSS = `
   .landmark rect { fill: transparent; stroke: #2a2622; stroke-width: 1.5; }
   .landmark.plant rect { fill: rgb(122 74 32 / 35%); }
   .road { fill: transparent; stroke: #2a2622; stroke-width: 1.15; }
-  .camera-hit { display: none; }
-  .map-camera > rect { fill: #111; }
+  .map-camera, .camera-cone, .camera-hit, .alarm-light { display: none !important; }
   * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 `;
 
@@ -578,20 +645,15 @@ function openMapPrint(title: string, body: string, page: "landscape" | "portrait
   win.document.open();
   win.document.write(html);
   win.document.close();
-  let printed = false;
-  const go = () => {
-    if (printed || win.closed) return;
-    printed = true;
-    win.focus();
-    win.print();
-  };
-  if (win.document.readyState === "complete") setTimeout(go, 200);
-  else win.onload = () => setTimeout(go, 200);
+  printOnce(win);
 }
 
+const printCache = new Map<string, string>();
 function printMap(id: SheetId) {
-  const svg = mapMarkup(id);
+  const key = String(id);
+  const svg = mapMarkup(id) || printCache.get(key) || "";
   if (!svg) return;
+  printCache.set(key, svg);
   openMapPrint(SHEET_COPY[id].title, `<h1>${escapeHtml(SHEET_COPY[id].title)}</h1>${svg}`, id === 3 ? "portrait" : "landscape");
 }
 
@@ -610,8 +672,8 @@ function prettyDate(value?: string) {
   return date.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 }
 
-function noteIsToday(text: string) {
-  const raw = text.trim();
+function noteIsToday(text?: string) {
+  const raw = (text ?? "").trim();
   if (!raw) return false;
   if (/\btoday\b/i.test(raw)) return true;
   const now = new Date();
@@ -685,9 +747,7 @@ function printIncreaseLetter(lot: Lot) {
     <p>Please contact the office if you have a question.</p>
   </body></html>`);
   win.document.close();
-  const go = () => { if (!win.closed) { win.focus(); win.print(); } };
-  win.onload = () => setTimeout(go, 250);
-  setTimeout(go, 600);
+  printOnce(win, 250);
 }
 
 function printNotice(lot: Lot, kind: NoticeKind = "other") {
@@ -721,13 +781,7 @@ function printNotice(lot: Lot, kind: NoticeKind = "other") {
     ${attached}
   </body></html>`);
   win.document.close();
-  const go = () => {
-    if (win.closed) return;
-    win.focus();
-    win.print();
-  };
-  win.onload = () => setTimeout(go, 250);
-  setTimeout(go, 600);
+  printOnce(win, 250);
 }
 
 const EXPORT_COLUMNS: { key: keyof Lot; label: string }[] = [
@@ -939,11 +993,11 @@ async function downloadEverything(lots: Lot[]) {
   } catch {
     /* no office computer; the file is still this device's full copy */
   }
-  const blob = new Blob([JSON.stringify({ ...payload, lots })], { type: "application/json" });
+  const blob = new Blob([JSON.stringify({ ...payload, lots, kind: "magnolia-backup", count: lots.length })], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = "magnolia-backup.json";
+  link.download = `magnolia-backup-${new Date().toISOString().slice(0, 10)}.json`;
   link.click();
   URL.revokeObjectURL(url);
 }
@@ -2081,7 +2135,7 @@ function MeetingBoard({ lots, onOpen, onSave, resident = false }: { lots: Lot[];
               <ul className="meeting-messages">
                 {(messagesOpen ? chat : chat.slice(0, 2)).map((note) => (
                   <li key={note.id} data-message-id={note.id} className={dropHint === `message:${note.id}` ? "drop-ready" : ""}>
-                    <p><span className="message-line"><span className="message-ink" style={{ color: messageInk(note.color) }}>{note.text}</span><small className="message-stamp">{messageStamp(note)}</small></span></p>
+                    <p><span className="message-line"><span className="message-ink" style={{ color: messageInk(note.color) }}>{note.text}</span>{note.when?.slice(0, 10) === dayStamp() ? <i className="today-pill">Today</i> : null}<small className="message-stamp">{messageStamp(note)}</small></span></p>
                     <PinMarks notes={notes} pin={`message:${note.id}`} open={openPin} onOpen={setOpenPin} onRemove={forgetPin} />
                     <button type="button" aria-label="Remove message" onClick={() => setNotes((current) => current.filter((item) => item.id !== note.id))}>×</button>
                   </li>
@@ -2536,7 +2590,15 @@ function Home() {
   const [main, setMain] = useState(true);
   const [walkAll, setWalkAll] = useState(false);
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<LotFilter[]>([]);
+  const [typed, setTyped] = useState("");
+  const [filter, setFilter] = useState<LotFilter[]>(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem("magnolia-filters") ?? "[]");
+      return Array.isArray(raw) ? raw : [];
+    } catch {
+      return [];
+    }
+  });
   const [selected, setSelected] = useState<string | null>("1");
   const [view, setView] = useState<"map" | "register" | "todo" | "cameras" | "mow" | "increase" | "alert" | "heat" | "business" | "meeting" | "home" | "plant" | "inventory" | "handyman" | "vendors" | "audit" | "hoa" | "mgrtodo">(() => {
     if (typeof window === "undefined") return "map";
@@ -2569,7 +2631,16 @@ function Home() {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
     document.documentElement.style.colorScheme = dark ? "dark" : "light";
   }, [dark]);
-  const [logoSrc, setLogoSrc] = useState(() => (typeof window === "undefined" ? "/logo.jpg" : localStorage.getItem("magnolia-logo") || "/logo.jpg"));
+  const [logoSrc, setLogoSrc] = useState(() => {
+    if (typeof window === "undefined") return "/logo.jpg";
+    try {
+      if (localStorage.getItem("magnolia-logo-v") !== "trailer") {
+        localStorage.removeItem("magnolia-logo");
+        localStorage.setItem("magnolia-logo-v", "trailer");
+      }
+    } catch { /* the new file still loads */ }
+    return localStorage.getItem("magnolia-logo") || "/logo.jpg";
+  });
   const logoRef = useRef<HTMLInputElement>(null);
   const [device, setDevice] = useState<keyof typeof DEVICE_LINKS | null>(null);
   const [deviceUrl, setDeviceUrl] = useState("");
@@ -2578,6 +2649,9 @@ function Home() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [dataOpen, setDataOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
+  const [navOpen, setNavOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [nav, setNav] = useState(loadNav);
   const [maintTab, setMaintTab] = useState<"work" | "inventory">("work");
   const [versions, setVersions] = useState<{ id: string; saved: string; count: number }[] | null>(null);
   const [remoteAsk, setRemoteAsk] = useState<RegisterBook | null>(null);
@@ -2594,22 +2668,62 @@ function Home() {
   }, [hardState]);
 
   const [lots, setLots] = useState<Lot[]>([]);
+  const stickyIds = useMemo(() => new Set(lots.filter((lot) => lot.stickies?.length).map((lot) => lot.id)), [lots]);
   const financePaint = useMemo(() => (financeView && showMoney ? buildFinancialPaint(lots, financeMetric) : undefined), [financeView, showMoney, lots, financeMetric]);
   const [hydrated, setHydrated] = useState(false);
   const hydratedRef = useRef(false);
   const dirtyRef = useRef(false);
+  const editSeq = useRef(0);
+  const undoRef = useRef<Lot[][]>([]);
+  const [canUndo, setCanUndo] = useState(false);
+  const [savedLot, setSavedLot] = useState("");
+  const [seenMaps, setSeenMaps] = useState<number[]>([1]);
   const masterReady = useRef(false);
   const mapReady = useRef(false);
 
   useEffect(() => {
+    const timer = window.setTimeout(() => setQuery(typed), 250);
+    return () => window.clearTimeout(timer);
+  }, [typed]);
+
+  useEffect(() => {
+    try { localStorage.setItem("magnolia-filters", JSON.stringify(filter)); } catch { /* the filter still applies this visit */ }
+  }, [filter]);
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (event.altKey && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        saveNow();
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+        event.preventDefault();
+        undoLot();
+        return;
+      }
+      if (event.altKey && event.key.toLowerCase() === "j") {
+        event.preventDefault();
+        document.querySelector<HTMLInputElement>(".search")?.focus();
+        return;
+      }
+      if (event.altKey && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        stepLot(-1);
+        return;
+      }
+      if (event.altKey && event.key.toLowerCase() === "l") {
+        event.preventDefault();
+        stepLot(1);
+        return;
+      }
       const tag = (event.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       const jump: Record<string, typeof view> = manager
         ? { m: "map", t: "mgrtodo", w: "mow", p: "plant" }
         : { h: "home", m: "map", t: "todo", w: "mow", f: "heat", b: "business", g: "meeting", r: "register", p: "plant", i: "inventory" };
       if (event.key === "?" || (event.shiftKey && event.key === "/")) {
-        window.alert("Shortcuts: H Home, M Map, T To-Do, W Mow, F Financial, B Business, G Meeting, R Register, P Treatment Plant, I Inventory, J/K step lots, Enter open, Escape close.");
+        window.alert("Shortcuts: Alt+J search, Alt+S save, Alt+K left, Alt+L right, H Home, M Map, T To-Do, W Mow, F Financial, B Business, G Meeting, R Register, P Treatment Plant, I Inventory, J/K step lots, Enter open, Escape close.");
         return;
       }
       if (event.key.toLowerCase() === "f" && !manager) {
@@ -2618,6 +2732,8 @@ function Home() {
         setFinanceView(true);
         return;
       }
+      if (event.key.toLowerCase() === "j") { stepLot(1); return; }
+      if (event.key.toLowerCase() === "k") { stepLot(-1); return; }
       const next = jump[event.key.toLowerCase()];
       if (next) setView(next);
     };
@@ -2724,7 +2840,22 @@ function Home() {
     const listen = (state: SyncState) => setSyncState(state);
     syncListeners.add(listen);
     if (import.meta.env.PROD && "serviceWorker" in navigator) {
-      void navigator.serviceWorker.register("/magnolia-offline.js").catch(() => {});
+      const shell = "magnolia-shell-v5";
+      if (localStorage.getItem("magnolia-shell") !== shell) {
+        void navigator.serviceWorker.getRegistrations().then(async (regs) => {
+          await Promise.all(regs.map((reg) => reg.unregister()));
+          if ("caches" in window) {
+            const keys = await caches.keys();
+            await Promise.all(keys.map((key) => caches.delete(key)));
+          }
+          localStorage.setItem("magnolia-shell", shell);
+          window.location.reload();
+        }).catch(() => {});
+        return;
+      }
+      void navigator.serviceWorker.register("/magnolia-offline.js", { updateViaCache: "none" }).then((reg) => {
+        void reg.update();
+      }).catch(() => {});
     }
     return () => {
       syncListeners.delete(listen);
@@ -2754,14 +2885,12 @@ function Home() {
     if (!hydrated || residentId) return;
     let cancel = false;
     const look = async () => {
+      const typing = document.activeElement && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
+      if (typing || dirtyRef.current) return;
       const remote = await officeBook();
       if (cancel || !remote?.saved || !remote.lots?.length) return;
       if (remote.saved <= localSaved.current || remote.saved === seenRemote.current) return;
-      if (Date.now() < ownSaveUntil) {
-        localSaved.current = remote.saved;
-        seenRemote.current = remote.saved;
-        return;
-      }
+      if (Date.now() < ownSaveUntil || dirtyRef.current) return;
       const lines = changedLots(lotsRef.current, remote.lots as Lot[]);
       seenRemote.current = remote.saved;
       if (!lines.length) {
@@ -2785,28 +2914,36 @@ function Home() {
     reportSync("saving");
     setHardState("saving");
     const book = masterPayload(lotsRef.current, lotsRef.current.map((lot) => lot.id));
+    const seq = editSeq.current;
     markOwnSave(book.saved);
     localSaved.current = book.saved;
     seenRemote.current = book.saved;
-    void writeMaster({ data: { ...book, replace: true } }).then(() => {
+    dirtyRef.current = false;
+    void tryTwice(() => writeMaster({ data: { ...book, replace: true, role: "landlord", actor: landlordName || "Landlord" } })).then((result) => {
+      if (editSeq.current !== seq) return;
       localSaved.current = book.saved;
       seenRemote.current = book.saved;
+      sessionChanged.clear();
       reportSync("synced");
       setHardState("saved");
       setHardAt(new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }));
-      setQbNote("Saved the hard copy.");
+      setQbNote(result?.where === "shared" ? "Saved to the shared copy." : "Saved on this computer only.");
     }).catch((err) => {
+      if (editSeq.current === seq) dirtyRef.current = true;
       reportSync("offline");
       setHardState("failed");
-      const message = err instanceof Error ? err.message : "The hard copy was not written.";
-      setQbNote(message);
+      setQbNote(friendlyNet(err, "No connection. Your changes are still on this screen."));
     });
   }
 
   function applyRemote(master: RegisterBook) {
     if (!master.lots?.length) return;
     if (master.store) restoreStore(master.store);
-    const next = (master.lots as Lot[]).map((lot) => withEmptyMow(lot));
+    const incoming = (master.lots as Lot[]).map((lot) => withEmptyMow(lot));
+    const keep = new Set(sessionChanged);
+    const byId = new Map(incoming.map((lot) => [lot.id, lot]));
+    const next = lotsRef.current.map((lot) => (dirtyRef.current && keep.has(lot.id) ? lot : byId.get(lot.id) ?? lot));
+    for (const lot of incoming) if (!next.some((item) => item.id === lot.id)) next.push(lot);
     try { localStorage.removeItem(DIRTY_KEY); } catch { /* the pulled copy replaces this device */ }
     sessionChanged.clear();
     rememberLots(next, master.saved);
@@ -2826,11 +2963,11 @@ function Home() {
     reportSync("saving");
     setHardState("saving");
     void (async () => {
-      const master = await officeBook();
+      const master = await tryTwice(() => officeBook());
       if (!master?.lots?.length) {
         reportSync("offline");
         setHardState("failed");
-        setQbNote("Could not pull the hard copy.");
+        setQbNote("No connection. Sync again when you are back online.");
         return;
       }
       applyRemote(master);
@@ -2838,7 +2975,7 @@ function Home() {
     })().catch((err) => {
       reportSync("offline");
       setHardState("failed");
-      setQbNote(err instanceof Error ? err.message : "Could not pull the newest register.");
+      setQbNote(friendlyNet(err, "No connection. This computer still has its own copy."));
     });
   }
 
@@ -2849,9 +2986,14 @@ function Home() {
     const lotRentChanged = Boolean(prevLot && (prevLot.lotRent ?? "").trim() && draft.status === "Occupied" && (prevLot.lotRent ?? "") !== (draft.lotRent ?? ""));
     const totalOnly = Boolean(prevLot && prevLot.rent !== draft.rent && (prevLot.homeRent ?? "") === (draft.homeRent ?? "") && !lotRentChanged);
     const edited = withEmptyMow(totalOnly ? { ...draft, homeRent: rentGap(draft.rent, draft.lotRent ?? "", petFee(draft.dogs, draft.cats)) } : draft);
+    if (edited.history && edited.history.length > 20) edited.history = edited.history.slice(-20);
+    if (edited.maintLog && edited.maintLog.length > 20) edited.maintLog = edited.maintLog.slice(-20);
     const detail = lotChangeText(prevLot, edited);
     if (detail) logAudit("Register", detail, edited.lot);
     dirtyRef.current = true;
+    editSeq.current += 1;
+    undoRef.current = [...undoRef.current.slice(-19), lotsRef.current];
+    setCanUndo(true);
     sessionChanged.add(edited.id);
     if (lotRentChanged) {
       for (const item of lotsRef.current) {
@@ -2860,25 +3002,66 @@ function Home() {
     }
     setLots((prev) => {
       const nextLots = prev.map((item) => {
-        if (lotRentChanged && item.status === "Occupied" && !isOutsideLot(item)) return withEmptyMow({ ...item, ...(item.id === edited.id ? edited : {}), lotRent: edited.lotRent ?? "" });
+        if (lotRentChanged && item.status === "Occupied" && !isOutsideLot(item) && item.id !== edited.id) return { ...item, lotRent: edited.lotRent ?? "" };
         return item.id === edited.id ? edited : item;
       });
       lotsRef.current = nextLots;
-      if (hydratedRef.current) {
-        rememberLots(nextLots);
-        const sent = masterPayload(nextLots, [edited.id]);
-        markOwnSave(sent.saved);
-        localSaved.current = sent.saved;
-        seenRemote.current = sent.saved;
-        void writeMaster({ data: { ...sent, replace: true } }).catch(() => setQbNote("Could not save that change."));
-      }
+      if (hydratedRef.current) rememberLots(nextLots);
       return nextLots;
     });
   }
 
+  function undoLot() {
+    const prev = undoRef.current.pop();
+    setCanUndo(undoRef.current.length > 0);
+    if (!prev) return;
+    lotsRef.current = prev;
+    dirtyRef.current = true;
+    setLots(prev);
+    rememberLots(prev);
+  }
+
+  function commitLots() {
+    if (!hydratedRef.current || !dirtyRef.current) return;
+    const seq = editSeq.current;
+    const nextLots = lotsRef.current;
+    const sent = masterPayload(nextLots, [...sessionChanged]);
+    markOwnSave(sent.saved);
+    localSaved.current = sent.saved;
+    seenRemote.current = sent.saved;
+    dirtyRef.current = false;
+    void tryTwice(() => writeMaster({ data: { ...sent, replace: false, role: manager ? "manager" : residentId ? "resident" : "landlord", actor: managerName || landlordName || "Office", lotId: residentId || undefined, changedIds: [...sessionChanged] } })).then(() => {
+      if (editSeq.current !== seq) return;
+      sessionChanged.clear();
+      setSavedLot(selected ?? "");
+    }).catch(() => {
+      if (editSeq.current === seq) dirtyRef.current = true;
+      setQbNote("No connection. That change is still on this screen.");
+    });
+  }
+
+  const sheetCache = useRef<Record<number, Lot[]>>({ 1: [], 2: [], 3: [] });
+  const sheetLots = useMemo(() => {
+    const next: Record<number, Lot[]> = { 1: [], 2: [], 3: [] };
+    for (const item of lots) {
+      const id = sheetOf(item.id);
+      if (id) next[id].push(item);
+    }
+    for (const id of [1, 2, 3]) {
+      const prev = sheetCache.current[id] ?? [];
+      if (prev.length === next[id].length && prev.every((item, index) => item === next[id][index])) next[id] = prev;
+    }
+    sheetCache.current = next;
+    return next;
+  }, [lots]);
+
   const visible = useMemo(() => {
     return lots.filter((lot) => (filter.length === 0 || filter.some((item) => matchesFilter(lot, item))) && matches(lot, query));
   }, [lots, filter, query]);
+  const todoDueToday = useMemo(() => {
+    const today = dayStamp();
+    return buildTodo(lots).some((item) => item.date && item.date <= today);
+  }, [lots]);
 
   const sig = `${filter.join(",")}|${query}`;
   const prevSig = useRef(sig);
@@ -2891,23 +3074,25 @@ function Home() {
     setMatchAt(0);
     const target = visible[0];
     setSelected(target.id);
-    const next = sheetOf(target.id);
-    if (next) {
-      setSheet(next);
-      setView("map");
-      setMain(false);
-    } else {
-      setView("register");
-      setRegisterMode((mode) => (mode === "homes" ? "short" : mode));
-    }
+    setView("map");
+    setMain(true);
   }, [sig, query, filter, visible]);
 
-  function choose(id: string) {
+  const choose = useCallback((id: string) => {
     if (vendorId) return;
     if (residentId && id !== residentId) return;
     setSelected(id);
-    const index = visible.findIndex((item) => item.id === id);
-    if (index >= 0) setMatchAt(index);
+    setMatchAt(visible.findIndex((item) => item.id === id));
+    window.requestAnimationFrame(() => {
+      const node = document.querySelector(`[data-lot-id="${id}"]`);
+      node?.scrollIntoView({ block: "center", inline: "center", behavior: "smooth" });
+    });
+  }, [vendorId, residentId, visible]);
+
+  function openLot(id: string) {
+    choose(id);
+    setView("map");
+    setMain(true);
   }
 
   useEffect(() => {
@@ -2931,11 +3116,8 @@ function Home() {
 
   function openLot(id: string) {
     choose(id);
-    const next = sheetOf(id);
-    if (next) {
-      setSheet(next);
-      setMain(false);
-    }
+    setView("map");
+    setMain(true);
   }
 
   function stepLot(dir: -1 | 1) {
@@ -2948,13 +3130,10 @@ function Home() {
     setSelected(target.id);
     const at = visible.findIndex((item) => item.id === target.id);
     if (at >= 0) setMatchAt(at);
-    const nextSheet = sheetOf(target.id);
-    if (!nextSheet) return;
-    setSheet(nextSheet);
-    if (main) {
-      setWalkAll(true);
-      setMain(false);
-    }
+    window.requestAnimationFrame(() => {
+      const node = document.querySelector(`[data-lot-id="${target.id}"]`);
+      node?.scrollIntoView({ block: "center", inline: "center", behavior: "smooth" });
+    });
   }
 
   function showMatch(index: number) {
@@ -2963,12 +3142,12 @@ function Home() {
     setMatchAt(at);
     const target = visible[at];
     setSelected(target.id);
-    const next = sheetOf(target.id);
-    if (next) {
-      setSheet(next);
-      setView("map");
-      setMain(false);
-    } else setView("register");
+    setView("map");
+    setMain(true);
+    window.requestAnimationFrame(() => {
+      const node = document.querySelector(`[data-lot-id="${target.id}"]`);
+      node?.scrollIntoView({ block: "center", inline: "center", behavior: "smooth" });
+    });
   }
 
   const visibleIds = useMemo(() => new Set(visible.map((lot) => lot.id)), [visible]);
@@ -2999,7 +3178,27 @@ function Home() {
   const narrowed = query.trim() !== "" || filter.length > 0;
 
   useEffect(() => {
-    if (!mapsOpen && !filtersOpen && !dataOpen && !backupOpen) return;
+    if (!mapsOpen) return;
+    setSeenMaps([1, 2, 3]);
+  }, [mapsOpen]);
+
+  useEffect(() => {
+    if (!main || view !== "map") return;
+    const nodes = [1, 2, 3].map((id) => document.getElementById(`map-${id}`)).filter(Boolean) as HTMLElement[];
+    if (!nodes.length || typeof IntersectionObserver === "undefined") return;
+    const watch = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const id = Number(entry.target.id.replace("map-", ""));
+        setSeenMaps((prev) => (prev.includes(id) ? prev : [...prev, id]));
+      }
+    }, { rootMargin: "240px" });
+    nodes.forEach((node) => watch.observe(node));
+    return () => watch.disconnect();
+  }, [main, view, hydrated]);
+
+  useEffect(() => {
+    if (!mapsOpen && !filtersOpen && !dataOpen && !backupOpen && !navOpen && !settingsOpen) return;
     const close = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       if (target?.closest(".map-slot")) return;
@@ -3007,6 +3206,8 @@ function Home() {
       setFiltersOpen(false);
       setDataOpen(false);
       setBackupOpen(false);
+      setNavOpen(false);
+      setSettingsOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -3014,6 +3215,8 @@ function Home() {
         setFiltersOpen(false);
         setDataOpen(false);
         setBackupOpen(false);
+        setNavOpen(false);
+        setSettingsOpen(false);
       }
     };
     window.addEventListener("mousedown", close);
@@ -3022,7 +3225,7 @@ function Home() {
       window.removeEventListener("mousedown", close);
       window.removeEventListener("keydown", onKey);
     };
-  }, [mapsOpen, filtersOpen, dataOpen, backupOpen]);
+  }, [mapsOpen, filtersOpen, dataOpen, backupOpen, navOpen, settingsOpen]);
 
   if (!session) {
     return (
@@ -3043,6 +3246,7 @@ function Home() {
       {remoteAsk ? (
         <div className="remote-note" role="status">
           <p className="pet-title">Saved on another computer</p>
+          <p>Manager edits are already applied. This is the warning.</p>
           <p>{remoteAsk.saved ? new Date(remoteAsk.saved).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Just now"}</p>
           {remoteLines.map((line) => <p key={line}>{line}</p>)}
           <div className="plant-row">
@@ -3141,11 +3345,11 @@ function Home() {
         <div className="top-tools">
           {residentId || vendorId ? null : (
           <input
-            className="search"
-            value={query}
+            className={query.trim() ? (visible.length ? "search is-hit" : "search is-miss") : "search"}
+            value={typed}
             placeholder="Lot, name, or address"
             aria-label="Search lots"
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => setTyped(e.target.value)}
           />
           )}
           <h1 className="brand-mark">
@@ -3288,26 +3492,15 @@ function Home() {
           <div className="tabs" role="tablist" aria-label="Sections">
           {showMoney ? (
             <>
-              {(
-                [
-                  ["home", "Home"],
-                  ["meeting", "Meeting"],
-                  ["todo", "To-Do"],
-                  ["cameras", "Cameras"],
-                  ["mow", "Mow"],
-                  ["business", "Business"],
-                  ["handyman", "Maintenance"],
-                  ["plant", "Treatment Plant"],
-                  ["vendors", "Vendors"],
-                ] as const
-              ).map(([id, label]) => (
-                <button key={id} className="tab" type="button" role="tab" data-view={id} aria-pressed={view === id} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setFinanceView(false); setView(id); }}>
-                  {label}
-                </button>
-              ))}
-              <button className="tab tab-end" type="button" role="tab" data-view="register" aria-pressed={view === "register"} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setView("register"); }}>
-                Register
-              </button>
+              {nav.order.filter((id) => id !== "register" && !nav.hidden.includes(id) && (id !== "business" || showMoney)).map((id) => {
+                const label = NAV_TABS.find(([tab]) => tab === id)?.[1] ?? id;
+                return (
+                  <button key={id} className="tab" type="button" role="tab" data-view={id} aria-pressed={view === id} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setFinanceView(false); setView(id as typeof view); }}>
+                    {label}
+                    {id === "todo" && typeof todoDueToday !== "undefined" && todoDueToday ? <i className="tab-dot" aria-label="Due today" /> : null}
+                  </button>
+                );
+              })}
             </>
           ) : (
             <>
@@ -3319,20 +3512,45 @@ function Home() {
               <button className="tab" type="button" role="tab" aria-pressed={view === "vendors"} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setBackupOpen(false); setView("vendors"); }}>Vendors</button>
             </>
           )}
-          {manager || showMoney ? (
-            <div className="map-slot">
-              <button className="tab" type="button" aria-expanded={backupOpen} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setBackupOpen((open) => !open); }}>
-                Backup ▾
-              </button>
-              {backupOpen ? (
-                <div className="map-drop" role="menu">
-                  <button type="button" onClick={() => { saveNow(); setBackupOpen(false); }} disabled={hardState === "saving"}>{hardState === "saving" ? "Saving…" : "Save"}</button>
-                  <button type="button" onClick={() => { syncNow(); setBackupOpen(false); }} disabled={hardState === "saving"}>{hardState === "saving" ? "Loading…" : "Sync"}</button>
-                  <p className="sync-status">{hardState === "saved" ? `Hard copy saved ${hardAt}` : hardState === "loaded" ? `Hard copy loaded ${hardAt}` : hardState === "failed" ? (qbNote || "Hard copy failed") : syncState === "synced" ? "Synced to the office computer." : syncState === "offline" ? "Saved on this device." : "Save writes the hard copy. Sync pulls it."}</p>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
+          <div className="map-slot settings-slot">
+            <button className="tab" type="button" aria-expanded={settingsOpen} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setNavOpen(false); setBackupOpen(false); setSettingsOpen((open) => !open); }}>
+              Settings ▾
+            </button>
+            {settingsOpen ? (
+              <div className="map-drop nav-drop" role="menu">
+                <button type="button" onClick={() => { setView("register"); setSettingsOpen(false); }}>Register</button>
+                <button type="button" onClick={() => { setNavOpen((open) => !open); }}>Nav</button>
+                {navOpen ? (
+                  <div className="nav-drop">
+                    {nav.order.map((id, index) => {
+                      const label = NAV_TABS.find(([tab]) => tab === id)?.[1] ?? id;
+                      const on = !nav.hidden.includes(id);
+                      return (
+                        <div className="nav-row" key={id}>
+                          <button type="button" disabled={index === 0} onClick={() => setNav((prev) => { const order = [...prev.order]; const [item] = order.splice(index, 1); order.splice(index - 1, 0, item); const next = { ...prev, order }; try { localStorage.setItem(NAV_KEY, JSON.stringify(next)); } catch { /* the order still applies */ } return next; })}>↑</button>
+                          <button type="button" disabled={index === nav.order.length - 1} onClick={() => setNav((prev) => { const order = [...prev.order]; const [item] = order.splice(index, 1); order.splice(index + 1, 0, item); const next = { ...prev, order }; try { localStorage.setItem(NAV_KEY, JSON.stringify(next)); } catch { /* the order still applies */ } return next; })}>↓</button>
+                          <label><input type="checkbox" checked={on} onChange={() => setNav((prev) => { const hidden = on ? [...prev.hidden, id] : prev.hidden.filter((item) => item !== id); const next = { ...prev, hidden }; try { localStorage.setItem(NAV_KEY, JSON.stringify(next)); } catch { /* the choice still applies */ } return next; })} />{label}</label>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : null}
+                {manager || showMoney ? (
+                  <>
+                    <button type="button" onClick={() => setBackupOpen((open) => !open)}>Backup</button>
+                    {backupOpen ? (
+                      <>
+                        <button type="button" onClick={() => { undoLot(); setBackupOpen(false); setSettingsOpen(false); }} disabled={!canUndo}>Undo</button>
+                        <button type="button" className="btn-save" onClick={() => { saveNow(); setBackupOpen(false); setSettingsOpen(false); }} disabled={hardState === "saving"}>{hardState === "saving" ? "Saving…" : "Save"}</button>
+                        <button type="button" className="btn-sync" onClick={() => { syncNow(); setBackupOpen(false); setSettingsOpen(false); }} disabled={hardState === "saving"}>{hardState === "saving" ? "Loading…" : "Sync"}</button>
+                        <p className="sync-status">{hardState === "saved" ? `Hard copy saved ${hardAt}` : hardState === "loaded" ? `Hard copy loaded ${hardAt}` : hardState === "failed" ? (qbNote || "Hard copy failed") : syncState === "synced" ? "Synced to the office computer." : syncState === "offline" ? "Saved on this device." : "Save writes the hard copy. Sync pulls it."}</p>
+                      </>
+                    ) : null}
+                  </>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
           <button className="theme-toggle" type="button" aria-pressed={dark} onClick={() => setDark((on) => !on)}>
             {dark ? "Light" : "Dark"}
           </button>
@@ -3367,6 +3585,7 @@ function Home() {
               type="button"
               onClick={() => {
                 setFilter([]);
+                setTyped("");
                 setQuery("");
               }}
             >
@@ -3558,7 +3777,7 @@ function Home() {
         <section className="map-frame">
           <div className="map-scroll">
           {!hydrated ? (
-            <p className="qb-note">Loading saved lots…</p>
+            <p className="qb-note">Loading the register…</p>
           ) : view === "home" ? (
             showMoney ? <HomeBoard lots={lots} onOpen={(id) => setView(id as typeof view)} /> : null
           ) : view === "plant" ? (
@@ -3659,7 +3878,7 @@ function Home() {
                       </button>
                     </div>
                   </div>
-                  <PlatMap sheet={id} query={residentId || vendorId ? "" : query} filter={residentId || vendorId ? [] : filter} selected={vendorId ? null : selected} lots={lots} heat={financePaint} symbols={residentId || vendorId ? false : symbols} hideNames={false} onlyNameId={residentId ?? ""} plain={Boolean(vendorId)} stickyIds={vendorId ? undefined : new Set(lots.filter((lot) => lot.stickies?.length).map((lot) => lot.id))} onSelect={vendorId ? () => {} : choose} onCamera={residentId || vendorId ? undefined : () => openDevice("office")} onPlantCamera={residentId || vendorId ? undefined : () => openDevice("plant")} onAlarm={residentId || vendorId ? undefined : () => openDevice("alarm")} alarmOn={alarmOn} />
+                  <PlatMap sheet={id} query={residentId || vendorId ? "" : query} filter={residentId || vendorId ? [] : filter} selected={vendorId ? null : selected} lots={seenMaps.includes(id) ? sheetLots[id] : EMPTY_LOTS} heat={financePaint} symbols={residentId || vendorId ? false : symbols} hideNames={false} onlyNameId={residentId ?? ""} plain={Boolean(vendorId)} stickyIds={stickyIds} onSelect={vendorId ? () => {} : choose} onCamera={residentId || vendorId ? undefined : () => openDevice("office")} onPlantCamera={residentId || vendorId ? undefined : () => openDevice("plant")} onAlarm={residentId || vendorId ? undefined : () => openDevice("alarm")} alarmOn={alarmOn} />
                 </section>
               ))}
             </div>
@@ -3688,7 +3907,7 @@ function Home() {
               </div>
               <div className="map-stage">
                 <div className="map-scaler">
-                  <PlatMap sheet={sheet} query={residentId || vendorId ? "" : query} filter={residentId || vendorId ? [] : filter} selected={vendorId ? null : selected} lots={lots} heat={financePaint} symbols={residentId || vendorId ? false : symbols} hideNames={false} onlyNameId={residentId ?? ""} plain={Boolean(vendorId)} stickyIds={vendorId ? undefined : new Set(lots.filter((lot) => lot.stickies?.length).map((lot) => lot.id))} onSelect={vendorId ? () => {} : choose} onCamera={residentId || vendorId ? undefined : () => openDevice("office")} onPlantCamera={residentId || vendorId ? undefined : () => openDevice("plant")} onAlarm={residentId || vendorId ? undefined : () => openDevice("alarm")} alarmOn={alarmOn} />
+                  <PlatMap sheet={sheet} query={residentId || vendorId ? "" : query} filter={residentId || vendorId ? [] : filter} selected={vendorId ? null : selected} lots={lots} heat={financePaint} symbols={residentId || vendorId ? false : symbols} hideNames={false} onlyNameId={residentId ?? ""} plain={Boolean(vendorId)} stickyIds={stickyIds} onSelect={vendorId ? () => {} : choose} onCamera={residentId || vendorId ? undefined : () => openDevice("office")} onPlantCamera={residentId || vendorId ? undefined : () => openDevice("plant")} onAlarm={residentId || vendorId ? undefined : () => openDevice("alarm")} alarmOn={alarmOn} />
                 </div>
               </div>
               <button
@@ -3730,19 +3949,24 @@ function Home() {
               </button>
             </>
           ) : null}
+          {view === "map" && hardAt ? <span className="save-stamp">Saved {hardAt}</span> : null}
         </section>
         {vendorId || view === "meeting" || view === "business" || view === "home" || view === "plant" || view === "cameras" || view === "handyman" || view === "vendors" || view === "audit" || view === "resident" ? null : (
+        <LotGuard key={selected ?? "none"}>
         <LotPanel
           lot={residentId ? lots.find((item) => item.id === residentId) ?? null : lot}
           lots={lots}
           onSave={saveLot}
+          onCommit={commitLots}
           onOpen={openLot}
           onRentRoll={manager ? undefined : () => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setView("increase"); }}
           onAlert={manager ? undefined : () => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setView("alert"); }}
           focusTab={view === "todo" ? "notes" : view === "mow" ? "mow" : view === "heat" ? "rent" : undefined}
           resident={Boolean(residentId)}
           manager={manager}
+          savedLot={savedLot}
         />
+        </LotGuard>
         )}
       </div>
     </main>
@@ -4160,8 +4384,8 @@ const RegisterCell = memo(function RegisterCell({
   );
 });
 
-function nameParts(name: string): { first: string; last: string } {
-  const raw = name.trim();
+function nameParts(name?: string): { first: string; last: string } {
+  const raw = (name ?? "").trim();
   if (!raw) return { first: "", last: "" };
   const comma = raw.indexOf(",");
   if (comma >= 0) return { last: raw.slice(0, comma).trim(), first: raw.slice(comma + 1).trim() };
@@ -4176,13 +4400,13 @@ function joinName(last: string, first: string) {
 }
 
 function neighbors(lots: Lot[], lot: Lot) {
-  const street = lot.street.trim().toLowerCase();
-  const same = lots.filter((item) => item.street.trim().toLowerCase() === street);
+  const street = (lot.street ?? "").trim().toLowerCase();
+  const same = lots.filter((item) => (item.street ?? "").trim().toLowerCase() === street);
   const list = (same.length > 0 ? same : lots).slice().sort((a, b) => {
     const na = Number(a.lot);
     const nb = Number(b.lot);
     if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
-    return a.address.localeCompare(b.address, undefined, { numeric: true });
+    return (a.address ?? "").localeCompare(b.address ?? "", undefined, { numeric: true });
   });
   const index = list.findIndex((item) => item.id === lot.id);
   return {
@@ -4238,6 +4462,7 @@ function RegisterTable({
   onChoose: (id: string) => void;
   onSave: (next: Lot) => void;
 }) {
+  const [rowCap, setRowCap] = useState(40);
   const pins = columns.findIndex((col) => col.label.startsWith("Name")) + 1;
   const shares = useMemo(() => insuranceShares(lots), [lots]);
   const taxes = useMemo(() => lotCostShares(lots), [lots]);
@@ -4265,7 +4490,7 @@ function RegisterTable({
         </tr>
       </thead>
       <tbody>
-        {lots.map((item) => (
+        {lots.slice(0, rowCap).map((item) => (
           <tr key={item.id} data-hit={visibleIds.has(item.id)} aria-selected={selected === item.id} onClick={() => onChoose(item.id)}>
             <td className="pick-col" onClick={(event) => event.stopPropagation()}>
               <input
@@ -4299,6 +4524,13 @@ function RegisterTable({
             )}
           </tr>
         ))}
+        {lots.length > rowCap ? (
+          <tr>
+            <td colSpan={columns.length + 1}>
+              <button type="button" onClick={() => setRowCap((cap) => cap + 40)}>Show {Math.min(40, lots.length - rowCap)} more</button>
+            </td>
+          </tr>
+        ) : null}
       </tbody>
     </table>
   );
@@ -4315,8 +4547,11 @@ function LoginScreen({ lots, onEnter }: { lots: Lot[]; onEnter: (next: Session) 
   const [changeOpen, setChangeOpen] = useState(false);
   const [error, setError] = useState("");
   const [sent, setSent] = useState("");
+  const [busy, setBusy] = useState(false);
   function pick(next: LoginMode) {
     setMode(next);
+    setBusy(true);
+    window.setTimeout(() => setBusy(false), 500);
     setError("");
     setSent("");
     setChangeOpen(false);
@@ -4352,14 +4587,17 @@ function LoginScreen({ lots, onEnter }: { lots: Lot[]; onEnter: (next: Session) 
   function submit(event: FormEvent) {
     event.preventDefault();
     setError("");
-    if (!mode) return;
+    setBusy(true);
+    if (!mode) { setBusy(false); return; }
     if (mode === "landlord") {
       if (!landlordName.trim()) {
         setError("Choose a name.");
+        setBusy(false);
         return;
       }
       if (password !== landlordPassword()) {
         setError("That landlord password is not right.");
+        setBusy(false);
         return;
       }
       if (nextPass.trim()) {
@@ -4372,6 +4610,7 @@ function LoginScreen({ lots, onEnter }: { lots: Lot[]; onEnter: (next: Session) 
     if (mode === "maintenance") {
       if (password !== maintenancePassword()) {
         setError("That maintenance password is not right.");
+        setBusy(false);
         return;
       }
       onEnter({ role: "maintenance" });
@@ -4381,10 +4620,12 @@ function LoginScreen({ lots, onEnter }: { lots: Lot[]; onEnter: (next: Session) 
     if (mode === "manager") {
       if (!landlordName.trim()) {
         setError("Choose a name.");
+        setBusy(false);
         return;
       }
-      if (password !== landlordPassword()) {
-        setError("That password is not right.");
+      if (password !== managerPassword()) {
+        setError("That manager password is not right.");
+        setBusy(false);
         return;
       }
       onEnter({ role: "manager", user: landlordName.trim() });
@@ -4394,12 +4635,14 @@ function LoginScreen({ lots, onEnter }: { lots: Lot[]; onEnter: (next: Session) 
     if (mode === "vendor") {
       if (password.trim()) {
         setError("Leave the vendor password blank.");
+        setBusy(false);
         return;
       }
       const word = username.trim().toLowerCase();
       const vendor = vendorList().find((item) => (item.name.trim().split(/\s+/)[0] ?? "").toLowerCase() === word);
       if (!word || !vendor) {
         setError("No company starts with that name.");
+        setBusy(false);
         return;
       }
       onEnter({ role: "vendor", vendorId: vendor.id });
@@ -4411,10 +4654,12 @@ function LoginScreen({ lots, onEnter }: { lots: Lot[]; onEnter: (next: Session) 
     const lot = matches.find((item) => residentPassword(item) === password && password.trim());
     if (!matches.length) {
       setError("No lot uses that address number.");
+      setBusy(false);
       return;
     }
     if (!lot) {
       setError(matches.every((item) => !residentPassword(item)) ? "That address needs a first name, last name, and the last four of the phone number before the default password works." : "That password does not match this address.");
+      setBusy(false);
       return;
     }
     onEnter({ role: "resident", lotId: lot.id });
@@ -4437,7 +4682,7 @@ function LoginScreen({ lots, onEnter }: { lots: Lot[]; onEnter: (next: Session) 
       <div className="login-roles" role="group" aria-label="Who is signing in">
         {roles.map(([id, title, detail]) => (
           <button key={id} type="button" className={mode === id ? "login-role is-on" : "login-role"} aria-pressed={mode === id} onClick={() => pick(id)}>
-            <strong>{title}</strong>
+            <strong>{title}{mode === id && busy ? <i className="login-spin" aria-hidden="true" /> : null}</strong>
             <span>{detail}</span>
           </button>
         ))}
@@ -4476,7 +4721,7 @@ function LoginScreen({ lots, onEnter }: { lots: Lot[]; onEnter: (next: Session) 
       {mode === "vendor" ? <p className="login-explain">The username is the first word of your company name. Leave the password blank. You can upload liability, license, and workers comp, and see the map with the name, address, and lot number.</p> : null}
       {error ? <p className="login-error">{error}</p> : null}
       {sent ? <p className="quiet">{sent}</p> : null}
-      {mode ? <button className="business-primary" type="submit">Sign in</button> : null}
+      {mode ? <button className="business-primary" type="submit" onClick={() => setBusy(true)}>{busy ? <i className="login-spin" aria-hidden="true" /> : null} Sign in</button> : null}
       {mode && mode !== "vendor" ? <button className="business-secondary" type="button" onClick={forgot}>Forgot password</button> : null}
     </form>
   );
@@ -5029,7 +5274,7 @@ function ResidentApproval({ lot, onSave }: { lot: Lot; onSave: (next: Partial<Lo
   );
 }
 
-function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, resident = false, manager = false }: { lot: Lot | null; lots: Lot[]; onSave: (next: Lot) => void; onOpen: (id: string) => void; onRentRoll: () => void; onAlert: () => void; focusTab?: "personal" | "home" | "rent" | "maintenance" | "notes" | "empty" | "mow"; resident?: boolean; manager?: boolean }) {
+function LotPanel({ lot, lots, onSave, onCommit, onOpen, onRentRoll, onAlert, focusTab, resident = false, manager = false, savedLot = "" }: { lot: Lot | null; lots: Lot[]; onSave: (next: Lot) => void; onCommit?: () => void; onOpen: (id: string) => void; onRentRoll: () => void; onAlert: () => void; focusTab?: "personal" | "home" | "rent" | "maintenance" | "notes" | "empty" | "mow"; resident?: boolean; manager?: boolean; savedLot?: string }) {
   const [tab, setTab] = useState<"personal" | "home" | "rent" | "maintenance" | "notes" | "empty">("personal");
   const [copied, setCopied] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -5081,9 +5326,9 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
   if (resident) return <ResidentLot lot={lot} onSave={onSave} />;
   const current = lot.managerRequest?.patch ? { ...lot, ...lot.managerRequest.patch, id: lot.id } : lot;
   const mates = neighbors(lots, current);
-  const phoneDigits = current.phone.replace(/[^\d+]/g, "");
-  const rentMark = Boolean(!current.rentPaid && (current.lateRent?.trim() || current.bouncedCheck?.trim()));
-  const notesMark = Boolean(current.issues?.trim() || current.violations?.trim());
+  const phoneDigits = safe(current.phone).replace(/[^\d+]/g, "");
+  const rentMark = Boolean(!current.rentPaid && (safe(current.lateRent).trim() || safe(current.bouncedCheck).trim()));
+  const notesMark = Boolean(safe(current.issues).trim() || safe(current.violations).trim());
   const save = (next: Partial<Lot>) => {
     if (panelRef.current) scrollRef.current = panelRef.current.scrollTop;
     const y = window.scrollY;
@@ -5104,7 +5349,7 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
     window.setTimeout(() => setCopied(false), 1200);
   }
   return (
-    <aside className="panel">
+    <aside className="panel" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) onCommit?.(); }}>
       <div
         className="panel-body"
         ref={panelRef}
@@ -5126,24 +5371,24 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
             </span>
             <label className="head-lot">
               <span>Lot</span>
-              <input value={lot.lot} onChange={(e) => save({ lot: e.target.value })} />
+              <input value={safe(lot.lot)} onChange={(e) => save({ lot: e.target.value })} />
             </label>
           </div>
           <div className="head-lines">
-            <input className="address-num" value={lot.address} onChange={(e) => save({ address: e.target.value })} />
-            <input className="street-name" value={lot.street} onChange={(e) => save({ street: e.target.value })} />
+            <input className="address-num" value={safe(lot.address)} onChange={(e) => save({ address: e.target.value })} />
+            <input className="street-name" value={safe(lot.street)} onChange={(e) => save({ street: e.target.value })} />
           </div>
         </div>
         <label className="head-name">
-          <span>Name</span>
-          <textarea rows={1} value={lot.name} onChange={(e) => save({ name: e.target.value })} />
+          <span>Name {savedLot && savedLot === lot.id ? <em className="saved-mark">Saved</em> : null}</span>
+          <textarea rows={1} value={lot.name ?? ""} onChange={(e) => save({ name: e.target.value })} />
         </label>
         <div className="notes-and-names">
           <label className={noteIsToday(lot.issues) ? "head-notes is-today" : "head-notes"}>
             <span>Notes</span>
-            <textarea rows={3} value={lot.issues} onChange={(e) => save({ issues: e.target.value })} />
+            <textarea rows={3} value={lot.issues ?? ""} onChange={(e) => save({ issues: e.target.value })} />
           </label>
-          <NameSplit name={lot.name} onChange={(name) => save({ name })} />
+          <NameSplit name={lot.name ?? ""} onChange={(name) => save({ name })} />
         </div>
         <label className="phone-field">
           <span>Phone</span>
@@ -5155,12 +5400,13 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
         </label>
         <label className="head-status">
           <span>Status</span>
-          <span className={`status-dot status-${lot.status.toLowerCase()}`} aria-hidden="true" />
+          <span className={`status-dot status-${(lot.status ?? "occupied").toLowerCase()}`} aria-hidden="true" />
           <select
             value={lot.status}
             onChange={(e) => {
               const status = e.target.value as LotStatus;
               if (lot.status === "Occupied" && status === "Empty") {
+                if (!window.confirm(`Move lot ${lot.lot} out? This clears the tenant.`)) return;
                 onSave(moveOutLot(lot));
                 setTab("empty");
                 return;
@@ -5325,7 +5571,7 @@ function LotPanel({ lot, lots, onSave, onOpen, onRentRoll, onAlert, focusTab, re
       ) : null}
       {tab === "rent" ? (
         <div data-detail="rent">
-          <LotExtras values={lot} part="rent" onChange={save} onMoveOut={() => { onSave(moveOutLot(lot)); setTab("empty"); }} onRentRoll={onRentRoll} />
+          <LotExtras values={lot} part="rent" onChange={save} onMoveOut={() => { if (!window.confirm(`Move lot ${lot.lot} out? This clears the tenant.`)) return; onSave(moveOutLot(lot)); setTab("empty"); }} onRentRoll={onRentRoll} />
         </div>
       ) : null}
       {tab === "maintenance" ? (
@@ -5726,13 +5972,7 @@ function printMow(lots: Lot[]) {
     th, td { text-align: left; padding: 4px 8px 4px 0; border-bottom: 1px solid #ddd; }
   </style></head><body><h1>Mow list</h1>${body || "<p>No lots are set to Yes.</p>"}</body></html>`);
   win.document.close();
-  const go = () => {
-    if (win.closed) return;
-    win.focus();
-    win.print();
-  };
-  win.onload = () => setTimeout(go, 200);
-  setTimeout(go, 500);
+  printOnce(win);
 }
 
 const MOW_ROUNDS_KEY = "magnolia-mow-rounds";

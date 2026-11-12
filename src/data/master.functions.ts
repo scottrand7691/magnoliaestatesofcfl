@@ -12,6 +12,9 @@ export type MasterBook = {
   store?: Record<string, string>;
   changedIds?: string[];
   replace?: boolean;
+  role?: string;
+  actor?: string;
+  lotId?: string;
 };
 
 function quietStore(store: Record<string, string> | undefined) {
@@ -82,16 +85,8 @@ function newerBook(left: MasterBook | null, right: MasterBook | null) {
 
 async function readSharedBook(): Promise<MasterBook | null> {
   const db = await readDbBook();
-  const file = await readFileBook();
-  const book = newerBook(db.book, file);
-  if (!book) return null;
-  if (db.ok && book !== db.book) {
-    try { await writeDbBook(book); } catch { /* the newer copy still loads */ }
-  }
-  if (book !== file) {
-    try { await writeFileBook(book); } catch { /* the newer copy still loads */ }
-  }
-  return book;
+  if (db.ok && db.book?.lots?.length) return db.book;
+  return readFileBook();
 }
 
 
@@ -166,19 +161,17 @@ async function publishToGithub(book: MasterBook) {
 }
 
 async function writeSharedBook(book: MasterBook) {
-  let dbError: unknown = null;
+  let dbOk = false;
+  let fileOk = false;
   try {
     await writeDbBook(book);
-  } catch (err) {
-    dbError = err;
-  }
+    dbOk = true;
+  } catch { /* try the file copy */ }
   try {
     await writeFileBook(book);
-  } catch {
-    if (dbError) throw dbError;
-  }
-  if (dbError && dbSource === "neon") throw dbError;
-  if (dbError && !dbError) throw dbError;
+    fileOk = true;
+  } catch { /* the other copy may have saved */ }
+  if (!dbOk && !fileOk) throw new Error("No connection. The change is still on this screen.");
 }
 
 async function archiveBook(book: MasterBook) {
@@ -269,6 +262,9 @@ export const writeMaster = createServerFn({ method: "POST" })
   .validator((data: MasterBook) => {
     if (!data || !Array.isArray(data.lots)) throw new Error("Master file needs a lot list");
     const store = data.store && typeof data.store === "object" ? Object.fromEntries(Object.entries(data.store).filter((entry): entry is [string, string] => typeof entry[0] === "string" && typeof entry[1] === "string")) : undefined;
+    const role = typeof (data as MasterBook).role === "string" ? (data as MasterBook).role : "";
+    const actor = typeof (data as MasterBook).actor === "string" ? (data as MasterBook).actor : "";
+    const lotId = typeof (data as MasterBook).lotId === "string" ? (data as MasterBook).lotId : "";
     return {
       saved: typeof data.saved === "string" ? data.saved : new Date().toISOString(),
       lots: data.lots,
@@ -278,15 +274,40 @@ export const writeMaster = createServerFn({ method: "POST" })
       store,
       changedIds: Array.isArray((data as MasterBook).changedIds) ? (data as MasterBook).changedIds.filter((id) => typeof id === "string") : undefined,
       replace: (data as MasterBook).replace === true,
+      role,
+      actor,
+      lotId,
     };
   })
   .handler(async ({ data }) => {
-    if (data.replace) {
+    if (data.role === "vendor") throw new Error("Vendors cannot change the register.");
+    if (data.role === "resident") {
+      const only = data.lotId ? [data.lotId] : data.changedIds ?? [];
+      data.changedIds = only;
+      data.replace = false;
+      const allowed = new Set(["name", "phone", "email", "guest", "guests", "residentRequest"]);
+      data.lots = data.lots.map((lot) => {
+        const id = String((lot as { id?: string }).id);
+        if (!only.includes(id)) return lot;
+        const next: Record<string, SerializableValue | undefined> = { id };
+        for (const key of allowed) if (key in (lot as object)) next[key] = (lot as Record<string, SerializableValue | undefined>)[key];
+        return next;
+      });
+    }
+    if (data.role === "manager") {
+      const blocked = new Set(["rent", "lotRent", "homeRent", "deposit", "balance", "rentInc2026", "rentInc2027"]);
+      data.lots = data.lots.map((lot) => {
+        const next = { ...(lot as object) } as Record<string, SerializableValue | undefined>;
+        for (const key of blocked) delete next[key];
+        return next;
+      });
+    }
+    if (data.replace && data.role === "landlord") {
       const book = { saved: data.saved, lots: data.lots, bills: data.bills, mowings: data.mowings, board: data.board, store: data.store };
       try { await publishToGithub(book); } catch { /* GitHub is optional */ }
       try { await archiveBook(data); } catch { /* the published server cannot write local archive folders */ }
       await writeSharedBook(book);
-      return { ok: true as const, count: data.lots.length, shared: true as const };
+      return { ok: true as const, count: data.lots.length, shared: true as const, where: "shared" as const };
     }
     const current = await readSharedBook();
     if (current && Array.isArray(current.lots)) {
@@ -329,10 +350,10 @@ export const writeMaster = createServerFn({ method: "POST" })
       }
       try { await archiveBook(current); } catch { /* a failed archive should not block the save */ }
       await writeSharedBook({ saved: data.saved, lots: merged, bills: data.bills ?? current.bills, mowings: data.mowings ?? current.mowings, board: data.board ?? current.board, store });
-      return { ok: true as const, count: merged.length };
+      return { ok: true as const, count: merged.length, shared: true as const, where: "shared" as const };
     }
     await writeSharedBook({ saved: data.saved, lots: data.lots, bills: data.bills, mowings: data.mowings, board: data.board, store: data.store });
-    return { ok: true as const, count: data.lots.length };
+    return { ok: true as const, count: data.lots.length, shared: true as const, where: "shared" as const };
   });
 
 export const saveBills = createServerFn({ method: "POST" })

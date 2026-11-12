@@ -68,8 +68,8 @@ const HOME_INS_YES = new Set([
   "5589|jaleen", "5593|jaleen", "5569|denise", "5565|michelle",
 ]);
 
-function wiringStreet(street: string) {
-  const name = street.toLowerCase();
+function wiringStreet(street?: string) {
+  const name = (street ?? "").toLowerCase();
   if (name.includes("jaleen")) return "jaleen";
   if (name.includes("denise")) return "denise";
   if (name.includes("leon")) return "leon";
@@ -109,10 +109,10 @@ export function withEmptyMow(lot: Lot): Lot {
     next = { ...next, name: "Diaz, Yudith", guest: next.guest?.trim() ? next.guest : "1", guests: next.guests?.length ? next.guests : [guest], renter: next.renter?.trim() ? next.renter : "Renter", issues: next.issues?.trim() ? next.issues : "Do they have a dog? Owe $20 x 2." };
   }
   if (next.id === "76" && next.address === "5558") next = { ...next, address: "5598", wiring: next.wiring === "Yes" ? "" : next.wiring };
-  if (next.id === "130.5" && (!next.address.trim() || next.street.toLowerCase().includes("block"))) {
+  if (next.id === "130.5" && (!(next.address ?? "").trim() || (next.street ?? "").toLowerCase().includes("block"))) {
     next = { ...next, address: "3729", street: "Ermine St" };
   }
-  if (next.id === "109" && /leon/i.test(next.street)) next = { ...next, street: "Jaleen Ave" };
+  if (next.id === "109" && /leon/i.test(next.street ?? "")) next = { ...next, street: "Jaleen Ave" };
   const listed = MOW_SHEET.has(next.id) && !(next.noMow ?? "").trim();
   if (listed) next = { ...next, noMow: "Yes" };
   if (next.status === "Empty" && next.noMow !== "Yes" && next.noMow !== "No" && next.noMow !== "Unmowed" && next.noMow !== "Owe-Mow") next = { ...next, noMow: "Yes" };
@@ -139,11 +139,11 @@ export function withEmptyMow(lot: Lot): Lot {
 }
 
 export function matchesFilter(lot: Lot, filter: LotFilter): boolean {
-  const role = lot.renter.trim().toLowerCase();
+  const role = (lot.renter ?? "").trim().toLowerCase();
   const rentToOwn = role.includes("rent-to-own") || role.includes("rent to own");
   if (filter === "empty") return lot.status === "Empty";
   if (filter === "occupied") return lot.status === "Occupied";
-  if (filter === "issues") return lot.issues.trim().length > 0;
+  if (filter === "issues") return (lot.issues ?? "").trim().length > 0;
   if (filter === "renters") return lot.status !== "Empty" && isRenterLot(lot);
   if (filter === "owners") return lot.status === "Occupied" && !role.includes("renter") && !rentToOwn;
   if (filter === "no-owe") return lot.noMow === "Owe" || lot.noMow === "Owe-Mow" || /^no-owe$/i.test(lot.noMow);

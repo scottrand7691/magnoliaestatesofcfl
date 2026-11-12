@@ -333,11 +333,11 @@ function WidgetBody({ id, lots, onOpen }: { id: string; lots: Lot[]; onOpen: (id
     <>
       {id === "w-month" ? (
         <div className="w-stats">
-          <div className="w-stat"><b>{occupied.length}</b><span>Occupied</span></div>
-          <div className="w-stat"><b>{lots.filter((lot) => lot.status === "Empty").length}</b><span>Empty</span></div>
-          <div className="w-stat"><b>${monthly.toLocaleString()}</b><span>This month</span></div>
-          <div className="w-stat"><b>${(monthly * 12).toLocaleString()}</b><span>This year</span></div>
-          <div className="w-stat"><b>{late.length}</b><span>Late or eviction</span></div>
+          <div className="w-stat"><b className="is-occupied">{occupied.length}</b><span>Occupied</span></div>
+          <div className="w-stat"><b className="is-empty">{lots.filter((lot) => lot.status === "Empty").length}</b><span>Empty</span></div>
+          <div className="w-stat"><b className={late.length ? "is-late" : "is-paid"}>${monthly.toLocaleString()}</b><span>This month</span></div>
+          <div className="w-stat"><b className={late.length ? "is-late" : "is-paid"}>${(monthly * 12).toLocaleString()}</b><span>This year</span></div>
+          <div className="w-stat"><b className="is-late">{late.length}</b><span>Late or eviction</span></div>
         </div>
       ) : null}
       {id === "w-due" ? <DropList label="Show all" rows={due.map((item) => ({ key: item.id, text: `Lot ${item.lot} · ${item.text || item.notes}` }))} /> : null}

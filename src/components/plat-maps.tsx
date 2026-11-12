@@ -304,7 +304,8 @@ function vacantLimit() {
 }
 
 function mapNameLines(lot: Lot): string[] {
-  if (!lot.name.trim()) {
+  const name = lot.name ?? "";
+  if (!name.trim()) {
     if (lot.status === "Empty") return ["Empty"];
     if (lot.status === "Open") return ["Open"];
     return [""];
@@ -418,7 +419,7 @@ function North({ dir }: { dir: Sheet["north"] }) {
   );
 }
 
-export function PlatMap({
+export const PlatMap = memo(function PlatMap({
   sheet,
   query,
   filter,
@@ -664,7 +665,21 @@ export function PlatMap({
         : null}
     </svg>
   );
-}
+}, (prev, next) =>
+  prev.sheet === next.sheet &&
+  prev.query === next.query &&
+  prev.selected === next.selected &&
+  prev.lots === next.lots &&
+  prev.symbols === next.symbols &&
+  prev.heat === next.heat &&
+  prev.hideNames === next.hideNames &&
+  prev.onlyNameId === next.onlyNameId &&
+  prev.plain === next.plain &&
+  prev.alarmOn === next.alarmOn &&
+  prev.filter === next.filter &&
+  prev.stickyIds === next.stickyIds &&
+  prev.dropLot === next.dropLot
+);
 
 function Rose({ x, y }: { x: number; y: number }) {
   return (
@@ -1023,7 +1038,7 @@ const LotBox = memo(function LotBox({
           })()}
         </g>
       ) : null}
-      <text x={lotNumX} y={lotNumY} fontSize={fsLot} fontWeight="800" pointerEvents="none" style={heat ? { fill: heat.ink } : undefined}>
+      <text className="lot-num" x={lotNumX} y={lotNumY} fontSize={fsLot} fontWeight="800" pointerEvents="none" style={heat ? { fill: heat.ink } : undefined}>
         {lot.lot}
       </text>
       {heat ? (
@@ -1112,7 +1127,7 @@ const LotBox = memo(function LotBox({
           x={box.x + (box.w - Math.min(fsLot * 1.05, box.h * 0.42)) / 2}
           y={box.y + box.h - Math.min(fsLot * 1.05, box.h * 0.42)}
           s={Math.min(fsLot * 1.05, box.h * 0.42)}
-          fill={(lot.guests ?? []).length > 0 && (lot.guests ?? []).every((guest) => guest.name.trim()) ? "#1c1916" : "#ff5a00"}
+          fill={(lot.guests ?? []).length > 0 && (lot.guests ?? []).every((guest) => (guest?.name ?? "").trim()) ? "#1c1916" : "#ff5a00"}
         />
       ) : null}
       {symbols && !heat ? <PetMarks box={box} size={Math.min(fsLot * 0.85, box.h * 0.34)} dogs={lot.dogs} cats={lot.cats} /> : null}
