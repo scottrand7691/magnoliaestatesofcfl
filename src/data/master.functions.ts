@@ -91,13 +91,16 @@ async function githubToken(forceCli = false) {
     const env = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
     if (env) return env;
   }
-  const { execFile } = await import("node:child_process");
-  return await new Promise<string>((resolve, reject) => {
-    execFile("gh", ["auth", "token"], { timeout: 8000 }, (err, stdout) => {
-      if (err) reject(err);
-      else resolve(String(stdout).trim());
+  try {
+    const { execFile } = await import("node:child_process");
+    return await new Promise<string>((resolve) => {
+      execFile("gh", ["auth", "token"], { timeout: 8000 }, (err, stdout) => {
+        resolve(err ? "" : String(stdout).trim());
+      });
     });
-  });
+  } catch {
+    return "";
+  }
 }
 
 function hardCopyBody(book: MasterBook) {
@@ -124,7 +127,7 @@ async function putHardCopy(token: string, body: string, sha?: string) {
 
 async function publishToGithub(book: MasterBook) {
   let token = await githubToken();
-  if (!token) throw new Error("No token for the hard copy");
+  if (!token) return false;
   const headers = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "magnolia-estates" };
   let current = await fetch(`https://api.github.com/repos/${SHARED_REPO}/contents/${SHARED_PATH}`, { headers });
   if (current.status === 401) {
@@ -148,10 +151,12 @@ async function publishToGithub(book: MasterBook) {
     const detail = await put.text().catch(() => "");
     throw new Error(`Hard copy was not written (${put.status}) ${detail.slice(0, 160)}`);
   }
+  return true;
 }
 
 async function writeSharedBook(book: MasterBook) {
   let dbError: unknown = null;
+  let fileError: unknown = null;
   try {
     await writeDbBook(book);
   } catch (err) {
@@ -159,11 +164,10 @@ async function writeSharedBook(book: MasterBook) {
   }
   try {
     await writeFileBook(book);
-  } catch {
-    if (dbError) throw dbError;
+  } catch (err) {
+    fileError = err;
   }
-  if (dbError && dbSource === "neon") throw dbError;
-  if (dbError && !dbError) throw dbError;
+  if (dbError && fileError) throw dbError;
 }
 
 async function archiveBook(book: MasterBook) {
@@ -262,12 +266,13 @@ export const writeMaster = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     if (data.replace) {
       const book = { saved: data.saved, lots: data.lots, bills: data.bills, mowings: data.mowings, board: data.board, store: data.store };
-      await publishToGithub(book);
+      let github = false;
+      try { github = await publishToGithub(book); } catch { github = false; }
       try {
         await archiveBook(data);
         await writeSharedBook(book);
-      } catch {
-        /* the GitHub hard copy is already written */
+      } catch (err) {
+        if (!github) throw err;
       }
       return { ok: true as const, count: data.lots.length, shared: true as const };
     }
@@ -310,8 +315,10 @@ export const writeMaster = createServerFn({ method: "POST" })
       if (JSON.stringify(current.lots) === JSON.stringify(merged) && JSON.stringify(current.bills ?? null) === JSON.stringify(data.bills ?? current.bills ?? null) && JSON.stringify(current.mowings ?? null) === JSON.stringify(data.mowings ?? current.mowings ?? null) && JSON.stringify(current.board ?? null) === JSON.stringify(data.board ?? current.board ?? null) && JSON.stringify(quietStore(current.store)) === JSON.stringify(quietStore(store))) {
         return { ok: true as const, count: merged.length };
       }
-      await archiveBook(current);
-      await writeSharedBook({ saved: data.saved, lots: merged, bills: data.bills ?? current.bills, mowings: data.mowings ?? current.mowings, board: data.board ?? current.board, store });
+      try { await archiveBook(current); } catch { /* a failed archive should not block the save */ }
+      const savedBook = { saved: data.saved, lots: merged, bills: data.bills ?? current.bills, mowings: data.mowings ?? current.mowings, board: data.board ?? current.board, store };
+      await writeSharedBook(savedBook);
+      try { await publishToGithub(savedBook); } catch { /* the office copy is already saved */ }
       return { ok: true as const, count: merged.length };
     }
     await writeSharedBook({ saved: data.saved, lots: data.lots, bills: data.bills, mowings: data.mowings, board: data.board, store: data.store });

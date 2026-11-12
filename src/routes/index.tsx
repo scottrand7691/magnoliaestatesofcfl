@@ -266,14 +266,19 @@ function bookRichness(lots: Lot[]) {
 const HARD_COPY = "https://raw.githubusercontent.com/scottrand7691/mag-estates-master-app/main/magnolia-register.json";
 
 async function sharedBook(): Promise<RegisterBook | null> {
+  let github: RegisterBook | null = null;
   try {
     const res = await fetch(`${HARD_COPY}?v=${Date.now()}`, { cache: "no-store" });
-    if (!res.ok) return null;
-    const book = (await res.json()) as RegisterBook;
-    return book?.lots?.length ? book : null;
+    if (res.ok) {
+      const book = (await res.json()) as RegisterBook;
+      if (book?.lots?.length) github = book;
+    }
   } catch {
-    return null;
+    github = null;
   }
+  let server: RegisterBook | null = null;
+  try { server = (await readMaster()) as RegisterBook | null; } catch { server = null; }
+  return newerRegister(github, server);
 }
 
 async function playNotice(kind: "ok" | "bad") {
@@ -2510,7 +2515,7 @@ function Home() {
   const showMoney = session?.role === "landlord";
   useEffect(() => {
     if (!manager) return;
-    if (view === "home" || view === "meeting" || view === "todo" || view === "business" || view === "heat" || view === "register" || view === "audit" || view === "increase" || view === "alert" || view === "hoa") setView("map");
+    if (view === "meeting" || view === "todo" || view === "business" || view === "heat" || view === "audit" || view === "increase" || view === "alert" || view === "hoa") setView("map");
   }, [manager, view]);
   const [registerMode, setRegisterMode] = useState<"short" | "full" | "homes">("short");
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
@@ -2747,7 +2752,7 @@ function Home() {
       reportSync("offline");
       setHardState("failed");
       const message = err instanceof Error ? err.message : "The hard copy was not written.";
-      setQbNote(message);
+      setQbNote(/spawn gh|ENOENT/i.test(message) ? "Saved on this computer. GitHub is not installed here, so Sync will pull this copy." : message);
     });
   }
 
@@ -2798,11 +2803,22 @@ function Home() {
         lotsRef.current = nextLots;
         if (hydratedRef.current) {
           rememberLots(nextLots);
-          void writeMaster({ data: { ...masterPayload(nextLots, nextLots.map((lot) => lot.id)), replace: true } }).catch(() => setQbNote("Could not send the change to the landlord."));
+          void writeMaster({
+            data: {
+              saved: new Date().toISOString(),
+              lots: [{ id: held.id, managerRequest: held.managerRequest }],
+              changedIds: [held.id],
+            },
+          }).then(() => {
+            setQbNote(`Lot ${held.lot} sent to the landlord for approval.`);
+          }).catch((err) => {
+            const message = err instanceof Error ? err.message : "";
+            setQbNote(message ? `Could not send the change to the landlord. ${message.slice(0, 180)}` : "Could not send the change to the landlord.");
+          });
         }
         return nextLots;
       });
-      setQbNote(`Lot ${held.lot} sent to the landlord for approval.`);
+      setQbNote(`Sending lot ${held.lot} to the landlord…`);
       return;
     }
     const parkRate = lotsRef.current.find((item) => !isOutsideLot(item) && item.status === "Occupied" && (item.lotRent ?? "").trim())?.lotRent?.trim() || "540";
@@ -3299,12 +3315,14 @@ function Home() {
             </>
           ) : (
             <>
+              <button className="tab" type="button" role="tab" aria-pressed={view === "home"} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setView("home"); }}>Home</button>
               <button className="tab" type="button" role="tab" aria-pressed={view === "mgrtodo"} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setView("mgrtodo"); }}>To-Do</button>
               <button className="tab" type="button" role="tab" aria-pressed={view === "cameras"} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setView("cameras"); }}>Cameras</button>
               <button className="tab" type="button" role="tab" aria-pressed={view === "mow"} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setView("mow"); }}>Mow</button>
               <button className="tab" type="button" role="tab" aria-pressed={view === "handyman"} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setView("handyman"); }}>Maintenance</button>
               <button className="tab" type="button" role="tab" aria-pressed={view === "plant"} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setView("plant"); }}>Treatment Plant</button>
               <button className="tab" type="button" role="tab" aria-pressed={view === "vendors"} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setBackupOpen(false); setView("vendors"); }}>Vendors</button>
+              <button className="tab tab-end" type="button" role="tab" aria-pressed={view === "register"} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setView("register"); }}>Register</button>
             </>
           )}
           {manager || showMoney ? (
@@ -3548,7 +3566,7 @@ function Home() {
           {!hydrated ? (
             <p className="qb-note">Loading saved lots…</p>
           ) : view === "home" ? (
-            showMoney ? <HomeBoard lots={lots} onOpen={(id) => setView(id as typeof view)} /> : null
+            showMoney || manager ? <HomeBoard lots={lots} onOpen={(id) => setView(id as typeof view)} /> : null
           ) : view === "plant" ? (
             <TreatmentPlant />
           ) : view === "cameras" ? (
