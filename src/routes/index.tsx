@@ -2743,16 +2743,17 @@ function Home() {
     reportSync("saving");
     setHardState("saving");
     const book = masterPayload(lotsRef.current, lotsRef.current.map((lot) => lot.id));
-    void writeMaster({ data: { ...book, replace: true } }).then(() => {
+    const token = (() => { try { return localStorage.getItem("magnolia-github-token") || ""; } catch { return ""; } })();
+    void writeMaster({ data: { ...book, replace: true, token } }).then((result) => {
       reportSync("synced");
       setHardState("saved");
       setHardAt(new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }));
-      setQbNote("Saved the hard copy.");
+      setQbNote(result.github ? "Saved. The other computer can Sync." : "Saved on this app. Paste a GitHub token under Backup, then Save again, so the other computer can Sync.");
     }).catch((err) => {
       reportSync("offline");
       setHardState("failed");
       const message = err instanceof Error ? err.message : "The hard copy was not written.";
-      setQbNote(/spawn gh|ENOENT/i.test(message) ? "Saved on this computer. GitHub is not installed here, so Sync will pull this copy." : message);
+      setQbNote(/spawn gh|ENOENT/i.test(message) ? "Save does not need the GitHub app. Paste a token under Backup and Save again." : message);
     });
   }
 
@@ -3334,7 +3335,19 @@ function Home() {
                 <div className="map-drop" role="menu">
                   <button type="button" onClick={() => { saveNow(); setBackupOpen(false); }} disabled={hardState === "saving"}>{hardState === "saving" ? "Saving…" : "Save"}</button>
                   <button type="button" onClick={() => { syncNow(); setBackupOpen(false); }} disabled={hardState === "saving"}>{hardState === "saving" ? "Loading…" : "Sync"}</button>
-                  <p className="sync-status">{hardState === "saved" ? `Hard copy saved ${hardAt}` : hardState === "loaded" ? `Hard copy loaded ${hardAt}` : hardState === "failed" ? (qbNote || "Hard copy failed") : syncState === "synced" ? "Synced to the office computer." : syncState === "offline" ? "Saved on this device." : "Save writes the hard copy. Sync pulls it."}</p>
+                  <label className="sync-status">
+                    GitHub token
+                    <input
+                      type="password"
+                      autoComplete="off"
+                      placeholder="Paste a token, then Save"
+                      defaultValue={typeof window === "undefined" ? "" : localStorage.getItem("magnolia-github-token") || ""}
+                      onChange={(event) => {
+                        try { localStorage.setItem("magnolia-github-token", event.target.value.trim()); } catch { /* Save will ask again */ }
+                      }}
+                    />
+                  </label>
+                  <p className="sync-status">{hardState === "saved" ? (qbNote || `Hard copy saved ${hardAt}`) : hardState === "loaded" ? `Hard copy loaded ${hardAt}` : hardState === "failed" ? (qbNote || "Hard copy failed") : syncState === "synced" ? "Synced to the office computer." : syncState === "offline" ? "Saved on this device." : "Save writes the hard copy. Sync pulls it."}</p>
                 </div>
               ) : null}
             </div>
