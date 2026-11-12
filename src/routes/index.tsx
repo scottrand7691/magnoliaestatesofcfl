@@ -2910,9 +2910,19 @@ function Home() {
       if (remote.saved <= localSaved.current || remote.saved === seenRemote.current) return;
       if (Date.now() < ownSaveUntil || dirtyRef.current) return;
       const lines = changedLots(lotsRef.current, remote.lots as Lot[]);
+      const incomingAsk = (remote.lots as Lot[]).some((lot) => {
+        const here = lotsRef.current.find((item) => item.id === lot.id);
+        return JSON.stringify(here?.managerRequest ?? null) !== JSON.stringify(lot.managerRequest ?? null);
+      });
       seenRemote.current = remote.saved;
-      if (!lines.length) {
+      if (!lines.length && !incomingAsk) {
         localSaved.current = remote.saved;
+        return;
+      }
+      if (incomingAsk && !lines.length) {
+        applyRemote(remote);
+        setQbNote("A manager sent a change to approve.");
+        void playNotice("ok");
         return;
       }
       setRemoteLines(lines);
@@ -2958,9 +2968,21 @@ function Home() {
     if (!master.lots?.length) return;
     if (master.store) restoreStore(master.store);
     const incoming = (master.lots as Lot[]).map((lot) => withEmptyMow(lot));
-    const keep = new Set(sessionChanged);
     const byId = new Map(incoming.map((lot) => [lot.id, lot]));
-    const next = lotsRef.current.map((lot) => (dirtyRef.current && keep.has(lot.id) ? lot : byId.get(lot.id) ?? lot));
+    const clashes: string[] = [];
+    const next = lotsRef.current.map((lot) => {
+      const remote = byId.get(lot.id);
+      if (!remote) return lot;
+      if (dirtyRef.current && sessionChanged.has(lot.id)) {
+        const skip = new Set(["id", "history", "changeLog", "maintLog", "managerRequest", "residentRequest"]);
+        for (const key of Object.keys(remote) as (keyof Lot)[]) {
+          if (skip.has(key as string)) continue;
+          if (JSON.stringify(lot[key] ?? "") !== JSON.stringify(remote[key] ?? "")) clashes.push(`Lot ${lot.lot} ${String(key)}`);
+        }
+        return { ...remote, ...lot, managerRequest: remote.managerRequest ?? lot.managerRequest };
+      }
+      return { ...lot, ...remote, id: lot.id };
+    });
     for (const lot of incoming) if (!next.some((item) => item.id === lot.id)) next.push(lot);
     try { localStorage.removeItem(DIRTY_KEY); } catch { /* the pulled copy replaces this device */ }
     sessionChanged.clear();
@@ -2970,10 +2992,10 @@ function Home() {
     skipSync.current = true;
     setLots(next);
     setRemoteAsk(null);
-    setRemoteLines([]);
+    setRemoteLines(clashes.slice(0, 6));
     setHardState("loaded");
     setHardAt(new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }));
-    setQbNote(`Loaded the newer copy. ${next.length} lots.`);
+    setQbNote(clashes.length ? `Loaded. Kept your unsaved edits on ${clashes.length} field${clashes.length === 1 ? "" : "s"}.` : `Loaded the newer copy. ${next.length} lots.`);
   }
 
   function syncNow() {
@@ -3001,7 +3023,7 @@ function Home() {
     const prevLot = lotsRef.current.find((item) => item.id === next.id);
     if (manager && prevLot) {
       const skip = new Set(["id", "managerRequest", "residentRequest", "history", "changeLog"]);
-      const patch: Partial<Lot> = { ...(prevLot.managerRequest?.patch ?? {}) };
+      const patch: Partial<Lot> = {};
       for (const key of Object.keys(next) as (keyof Lot)[]) {
         if (skip.has(key as string)) continue;
         if (JSON.stringify(prevLot[key] ?? "") !== JSON.stringify(next[key] ?? "")) (patch as Record<string, unknown>)[key] = next[key];
@@ -3017,6 +3039,7 @@ function Home() {
         return nextLots;
       });
       setQbNote("Sent to the landlord for approval.");
+      window.setTimeout(() => commitLots(), 400);
       return;
     }
     const parkRate = lotsRef.current.find((item) => !isOutsideLot(item) && item.status === "Occupied" && (item.lotRent ?? "").trim())?.lotRent?.trim() || "540";
