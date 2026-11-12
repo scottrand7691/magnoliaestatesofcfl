@@ -86,9 +86,11 @@ async function readSharedBook(): Promise<MasterBook | null> {
 const SHARED_REPO = "scottrand7691/mag-estates-master-app";
 const SHARED_PATH = "magnolia-register.json";
 
-async function githubToken() {
-  const env = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
-  if (env) return env;
+async function githubToken(forceCli = false) {
+  if (!forceCli) {
+    const env = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
+    if (env) return env;
+  }
   const { execFile } = await import("node:child_process");
   return await new Promise<string>((resolve, reject) => {
     execFile("gh", ["auth", "token"], { timeout: 8000 }, (err, stdout) => {
@@ -98,18 +100,50 @@ async function githubToken() {
   });
 }
 
-async function publishToGithub(book: MasterBook) {
-  const token = await githubToken();
-  if (!token) throw new Error("No token for the hard copy");
+function hardCopyBody(book: MasterBook) {
+  const store = book.store ? { ...book.store } : undefined;
+  if (store) {
+    delete store["magnolia-lot-edits"];
+    delete store["magnolia-lot-edits-at"];
+    for (const key of Object.keys(store)) {
+      if (key.startsWith("photo-") || store[key].length > 80_000) delete store[key];
+    }
+  }
+  return JSON.stringify({ saved: book.saved, lots: book.lots, bills: book.bills, mowings: book.mowings, board: book.board, store });
+}
+
+async function putHardCopy(token: string, body: string, sha?: string) {
   const headers = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "Content-Type": "application/json", "User-Agent": "magnolia-estates" };
-  const current = await fetch(`https://api.github.com/repos/${SHARED_REPO}/contents/${SHARED_PATH}`, { headers });
-  const sha = current.ok ? ((await current.json()) as { sha?: string }).sha : undefined;
-  const body = JSON.stringify({ saved: book.saved, lots: book.lots, bills: book.bills, mowings: book.mowings, board: book.board, store: book.store });
   const put = await fetch(`https://api.github.com/repos/${SHARED_REPO}/contents/${SHARED_PATH}`, {
     method: "PUT",
     headers,
     body: JSON.stringify({ message: "Update shared Magnolia register", content: Buffer.from(body).toString("base64"), sha }),
   });
+  return put;
+}
+
+async function publishToGithub(book: MasterBook) {
+  let token = await githubToken();
+  if (!token) throw new Error("No token for the hard copy");
+  const headers = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "magnolia-estates" };
+  let current = await fetch(`https://api.github.com/repos/${SHARED_REPO}/contents/${SHARED_PATH}`, { headers });
+  if (current.status === 401) {
+    token = await githubToken(true);
+    headers.Authorization = `Bearer ${token}`;
+    current = await fetch(`https://api.github.com/repos/${SHARED_REPO}/contents/${SHARED_PATH}`, { headers });
+  }
+  const sha = current.ok ? ((await current.json()) as { sha?: string }).sha : undefined;
+  const body = hardCopyBody(book);
+  let put = await putHardCopy(token, body, sha);
+  if (put.status === 409) {
+    const again = await fetch(`https://api.github.com/repos/${SHARED_REPO}/contents/${SHARED_PATH}`, { headers });
+    const nextSha = again.ok ? ((await again.json()) as { sha?: string }).sha : undefined;
+    put = await putHardCopy(token, body, nextSha);
+  }
+  if (!put.ok && put.status !== 409) {
+    const slim = hardCopyBody({ ...book, store: undefined });
+    if (slim !== body) put = await putHardCopy(token, slim, sha);
+  }
   if (!put.ok) {
     const detail = await put.text().catch(() => "");
     throw new Error(`Hard copy was not written (${put.status}) ${detail.slice(0, 160)}`);
@@ -210,26 +244,6 @@ export const restoreVersion = createServerFn({ method: "POST" })
 
 export const readMaster = createServerFn({ method: "POST" }).handler(async (): Promise<MasterBook | null> => readSharedBook());
 
-export const saveHardCopy = createServerFn({ method: "POST" })
-  .validator((data: MasterBook) => {
-    if (!data || !Array.isArray(data.lots) || data.lots.length === 0) throw new Error("Hard copy needs a lot list");
-    const store = data.store && typeof data.store === "object" ? Object.fromEntries(Object.entries(data.store).filter((entry): entry is [string, string] => typeof entry[0] === "string" && typeof entry[1] === "string")) : undefined;
-    return {
-      saved: typeof data.saved === "string" ? data.saved : new Date().toISOString(),
-      lots: data.lots,
-      bills: Array.isArray(data.bills) ? data.bills : undefined,
-      mowings: Array.isArray(data.mowings) ? data.mowings : undefined,
-      board: Array.isArray(data.board) ? data.board : undefined,
-      store,
-    };
-  })
-  .handler(async ({ data }) => {
-    const book = { saved: data.saved, lots: data.lots, bills: data.bills, mowings: data.mowings, board: data.board, store: data.store };
-    await writeSharedBook(book);
-    await publishToGithub(book);
-    return { ok: true as const, count: data.lots.length };
-  });
-
 export const writeMaster = createServerFn({ method: "POST" })
   .validator((data: MasterBook) => {
     if (!data || !Array.isArray(data.lots)) throw new Error("Master file needs a lot list");
@@ -247,10 +261,14 @@ export const writeMaster = createServerFn({ method: "POST" })
   })
   .handler(async ({ data }) => {
     if (data.replace) {
-      await archiveBook(data);
       const book = { saved: data.saved, lots: data.lots, bills: data.bills, mowings: data.mowings, board: data.board, store: data.store };
-      await writeSharedBook(book);
       await publishToGithub(book);
+      try {
+        await archiveBook(data);
+        await writeSharedBook(book);
+      } catch {
+        /* the GitHub hard copy is already written */
+      }
       return { ok: true as const, count: data.lots.length, shared: true as const };
     }
     const current = await readSharedBook();

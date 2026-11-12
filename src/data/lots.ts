@@ -390,6 +390,8 @@ export function buildTodo(lots: Lot[]): TodoItem[] {
       if (insurance) add(insurance, insurance < today ? `Home insurance expired ${prettyDay(insurance)}` : insurance === today ? "Home insurance expires today" : `Home insurance expires ${prettyDay(insurance)}`);
     }
     if (lot.lateRent?.trim()) add(today, `Late rent: ${lot.lateRent.trim()}`);
+    const phoneMissing = (lot.status === "Occupied" || lot.status === "Eviction") && (lot.phone ?? "").replace(/\D/g, "").length < 10;
+    if (phoneMissing) add(today, "Missing phone number");
     for (const stay of lot.history ?? []) {
       const due = parseDay(stay.depositDue);
       const reminder = depositReminder(stay);
@@ -410,7 +412,7 @@ export function buildTodo(lots: Lot[]): TodoItem[] {
       address: [lot.address, lot.street].filter(Boolean).join(" "),
       street: lot.street,
       name: displayName(lot),
-      notes: [notes, stickyText].filter(Boolean).join(" · "),
+      notes: [notes, stickyText, phoneMissing ? "Missing phone number" : ""].filter(Boolean).join(" · "),
       text: tasks.map((task) => task.text).join(" · "),
       date: tasks[0]?.date ?? "",
     });
