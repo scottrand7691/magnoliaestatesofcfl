@@ -86,8 +86,18 @@ async function readSharedBook(): Promise<MasterBook | null> {
 const SHARED_REPO = "scottrand7691/mag-estates-master-app";
 const SHARED_PATH = "magnolia-register.json";
 
-async function githubToken() {
-  return process.env.GH_TOKEN || process.env.GITHUB_TOKEN || "";
+async function githubToken(forceCli = false) {
+  if (!forceCli) {
+    const env = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
+    if (env) return env;
+  }
+  const { execFile } = await import("node:child_process");
+  return await new Promise<string>((resolve, reject) => {
+    execFile("gh", ["auth", "token"], { timeout: 8000 }, (err, stdout) => {
+      if (err) reject(err);
+      else resolve(String(stdout).trim());
+    });
+  });
 }
 
 function hardCopyBody(book: MasterBook) {
@@ -113,10 +123,15 @@ async function putHardCopy(token: string, body: string, sha?: string) {
 }
 
 async function publishToGithub(book: MasterBook) {
-  const token = await githubToken();
-  if (!token) return false;
+  let token = await githubToken();
+  if (!token) throw new Error("No token for the hard copy");
   const headers = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "magnolia-estates" };
-  const current = await fetch(`https://api.github.com/repos/${SHARED_REPO}/contents/${SHARED_PATH}`, { headers });
+  let current = await fetch(`https://api.github.com/repos/${SHARED_REPO}/contents/${SHARED_PATH}`, { headers });
+  if (current.status === 401) {
+    token = await githubToken(true);
+    headers.Authorization = `Bearer ${token}`;
+    current = await fetch(`https://api.github.com/repos/${SHARED_REPO}/contents/${SHARED_PATH}`, { headers });
+  }
   const sha = current.ok ? ((await current.json()) as { sha?: string }).sha : undefined;
   const body = hardCopyBody(book);
   let put = await putHardCopy(token, body, sha);
@@ -133,12 +148,10 @@ async function publishToGithub(book: MasterBook) {
     const detail = await put.text().catch(() => "");
     throw new Error(`Hard copy was not written (${put.status}) ${detail.slice(0, 160)}`);
   }
-  return true;
 }
 
 async function writeSharedBook(book: MasterBook) {
   let dbError: unknown = null;
-  let fileError: unknown = null;
   try {
     await writeDbBook(book);
   } catch (err) {
@@ -146,10 +159,11 @@ async function writeSharedBook(book: MasterBook) {
   }
   try {
     await writeFileBook(book);
-  } catch (err) {
-    fileError = err;
+  } catch {
+    if (dbError) throw dbError;
   }
-  if (dbError && fileError) throw dbError;
+  if (dbError && dbSource === "neon") throw dbError;
+  if (dbError && !dbError) throw dbError;
 }
 
 async function archiveBook(book: MasterBook) {
@@ -248,15 +262,14 @@ export const writeMaster = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     if (data.replace) {
       const book = { saved: data.saved, lots: data.lots, bills: data.bills, mowings: data.mowings, board: data.board, store: data.store };
-      let github = false;
-      try { github = await publishToGithub(book); } catch { github = false; }
+      await publishToGithub(book);
       try {
         await archiveBook(data);
         await writeSharedBook(book);
-      } catch (err) {
-        if (!github) throw err;
+      } catch {
+        /* the GitHub hard copy is already written */
       }
-      return { ok: true as const, count: data.lots.length, shared: true as const, github };
+      return { ok: true as const, count: data.lots.length, shared: true as const };
     }
     const current = await readSharedBook();
     if (current && Array.isArray(current.lots)) {
@@ -297,10 +310,8 @@ export const writeMaster = createServerFn({ method: "POST" })
       if (JSON.stringify(current.lots) === JSON.stringify(merged) && JSON.stringify(current.bills ?? null) === JSON.stringify(data.bills ?? current.bills ?? null) && JSON.stringify(current.mowings ?? null) === JSON.stringify(data.mowings ?? current.mowings ?? null) && JSON.stringify(current.board ?? null) === JSON.stringify(data.board ?? current.board ?? null) && JSON.stringify(quietStore(current.store)) === JSON.stringify(quietStore(store))) {
         return { ok: true as const, count: merged.length };
       }
-      try { await archiveBook(current); } catch { /* a failed archive should not block the save */ }
-      const savedBook = { saved: data.saved, lots: merged, bills: data.bills ?? current.bills, mowings: data.mowings ?? current.mowings, board: data.board ?? current.board, store };
-      await writeSharedBook(savedBook);
-      try { await publishToGithub(savedBook); } catch { /* the office copy is already saved */ }
+      await archiveBook(current);
+      await writeSharedBook({ saved: data.saved, lots: merged, bills: data.bills ?? current.bills, mowings: data.mowings ?? current.mowings, board: data.board ?? current.board, store });
       return { ok: true as const, count: merged.length };
     }
     await writeSharedBook({ saved: data.saved, lots: data.lots, bills: data.bills, mowings: data.mowings, board: data.board, store: data.store });

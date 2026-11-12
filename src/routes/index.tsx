@@ -263,14 +263,17 @@ function bookRichness(lots: Lot[]) {
   return lots.reduce((count, lot) => count + keys.filter((key) => String(lot[key] ?? "").trim()).length, 0);
 }
 
+const HARD_COPY = "https://raw.githubusercontent.com/scottrand7691/mag-estates-master-app/main/magnolia-register.json";
+
 async function sharedBook(): Promise<RegisterBook | null> {
   try {
-    const server = (await readMaster()) as RegisterBook | null;
-    if (server?.lots?.length) return server;
+    const res = await fetch(`${HARD_COPY}?v=${Date.now()}`, { cache: "no-store" });
+    if (!res.ok) return null;
+    const book = (await res.json()) as RegisterBook;
+    return book?.lots?.length ? book : null;
   } catch {
-    /* the preview copy is not ready */
+    return null;
   }
-  return publishedBook();
 }
 
 async function playNotice(kind: "ok" | "bad") {
@@ -2507,7 +2510,7 @@ function Home() {
   const showMoney = session?.role === "landlord";
   useEffect(() => {
     if (!manager) return;
-    if (view === "meeting" || view === "todo" || view === "business" || view === "heat" || view === "audit" || view === "increase" || view === "alert" || view === "hoa") setView("map");
+    if (view === "home" || view === "meeting" || view === "todo" || view === "business" || view === "heat" || view === "register" || view === "audit" || view === "increase" || view === "alert" || view === "hoa") setView("map");
   }, [manager, view]);
   const [registerMode, setRegisterMode] = useState<"short" | "full" | "homes">("short");
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
@@ -2697,6 +2700,39 @@ function Home() {
 
 
 
+  useEffect(() => {
+    if (!hydrated || !showMoney) return;
+    let cancel = false;
+    const look = async () => {
+      const shared = await sharedBook();
+      if (cancel || !shared?.lots?.length) return;
+      const incoming = (shared.lots as Lot[]).filter((lot) => (lot.managerRequest?.patch && Object.keys(lot.managerRequest.patch).length) || lot.residentRequest);
+      if (!incoming.length) return;
+      setLots((prev) => {
+        const byId = new Map(incoming.map((lot) => [lot.id, lot]));
+        let changed = false;
+        const next = prev.map((lot) => {
+          const ask = byId.get(lot.id);
+          if (!ask) return lot;
+          const sameManager = JSON.stringify(lot.managerRequest ?? null) === JSON.stringify(ask.managerRequest ?? null);
+          const sameResident = JSON.stringify(lot.residentRequest ?? null) === JSON.stringify(ask.residentRequest ?? null);
+          if (sameManager && sameResident) return lot;
+          changed = true;
+          return withEmptyMow({ ...lot, managerRequest: ask.managerRequest ?? null, residentRequest: ask.residentRequest ?? null });
+        });
+        if (!changed) return prev;
+        lotsRef.current = next;
+        return next;
+      });
+    };
+    void look();
+    const beat = window.setInterval(() => { void look(); }, 5000);
+    return () => {
+      cancel = true;
+      window.clearInterval(beat);
+    };
+  }, [hydrated, showMoney]);
+
   function saveNow() {
     setDataOpen(false);
     reportSync("saving");
@@ -2710,7 +2746,8 @@ function Home() {
     }).catch((err) => {
       reportSync("offline");
       setHardState("failed");
-      setQbNote(err instanceof Error ? err.message : "The hard copy was not written.");
+      const message = err instanceof Error ? err.message : "The hard copy was not written.";
+      setQbNote(message);
     });
   }
 
@@ -2761,22 +2798,11 @@ function Home() {
         lotsRef.current = nextLots;
         if (hydratedRef.current) {
           rememberLots(nextLots);
-          void writeMaster({
-            data: {
-              saved: new Date().toISOString(),
-              lots: [{ id: held.id, managerRequest: held.managerRequest }],
-              changedIds: [held.id],
-            },
-          }).then(() => {
-            setQbNote(`Lot ${held.lot} sent to the landlord for approval.`);
-          }).catch((err) => {
-            const message = err instanceof Error ? err.message : "";
-            setQbNote(message ? `Could not send the change to the landlord. ${message.slice(0, 180)}` : "Could not send the change to the landlord.");
-          });
+          void writeMaster({ data: { ...masterPayload(nextLots, nextLots.map((lot) => lot.id)), replace: true } }).catch(() => setQbNote("Could not send the change to the landlord."));
         }
         return nextLots;
       });
-      setQbNote(`Sending lot ${held.lot} to the landlord…`);
+      setQbNote(`Lot ${held.lot} sent to the landlord for approval.`);
       return;
     }
     const parkRate = lotsRef.current.find((item) => !isOutsideLot(item) && item.status === "Occupied" && (item.lotRent ?? "").trim())?.lotRent?.trim() || "540";
@@ -2972,6 +2998,47 @@ function Home() {
           {hardState === "saving" ? "Working…" : hardState === "saved" ? `Hard copy saved at ${hardAt}` : hardState === "loaded" ? `Hard copy loaded at ${hardAt}` : qbNote || "Could not reach the hard copy. Try again."}
         </div>
       ) : null}
+      {showMoney ? (() => {
+        const managerAsk = lots.find((lot) => lot.managerRequest?.patch && Object.keys(lot.managerRequest.patch).length);
+        if (managerAsk) {
+          return (
+            <ManagerChangePopup
+              lot={managerAsk}
+              onApprove={() => saveLot({ ...managerAsk, ...managerAsk.managerRequest!.patch, managerRequest: null, changeLog: [{ at: new Date().toISOString(), by: managerAsk.managerRequest?.by || "Manager", action: "approved", summary: Object.keys(managerAsk.managerRequest?.patch ?? {}).slice(0, 6).join(", ") || "Change" }, ...(managerAsk.changeLog ?? [])] })}
+              onDeny={() => saveLot({ ...managerAsk, managerRequest: null, changeLog: [{ at: new Date().toISOString(), by: managerAsk.managerRequest?.by || "Manager", action: "denied", summary: Object.keys(managerAsk.managerRequest?.patch ?? {}).slice(0, 6).join(", ") || "Change" }, ...(managerAsk.changeLog ?? [])] })}
+            />
+          );
+        }
+        const residentAsk = lots.find((lot) => lot.residentRequest);
+        if (!residentAsk?.residentRequest) return null;
+        const ask = residentAsk.residentRequest;
+        const guests = [...(residentAsk.guests ?? [])];
+        if (ask.guestCard) {
+          if (guests[0]) guests[0] = { ...guests[0], card: ask.guestCard };
+          else guests.push({ ...blankGuest(), card: ask.guestCard });
+        }
+        return (
+          <ResidentChangePopup
+            lot={residentAsk}
+            onApprove={() => saveLot({
+              ...residentAsk,
+              name: ask.name,
+              phone: ask.phone,
+              email: ask.email,
+              homeYear: ask.homeYear ?? residentAsk.homeYear,
+              homeMake: ask.homeMake ?? residentAsk.homeMake,
+              homeModel: ask.homeModel ?? residentAsk.homeModel,
+              homeWidth: ask.homeWidth ?? residentAsk.homeWidth,
+              homeLength: ask.homeLength ?? residentAsk.homeLength,
+              homeWide: ask.homeWide === "Single Wide" || ask.homeWide === "Double Wide" ? ask.homeWide : residentAsk.homeWide,
+              guests,
+              guest: guests.length ? String(Math.min(guests.length, 5)) : residentAsk.guest,
+              residentRequest: null,
+            })}
+            onDeny={() => saveLot({ ...residentAsk, residentRequest: null })}
+          />
+        );
+      })() : null}
       <svg className="icon-defs" width="0" height="0" aria-hidden="true">
         <defs>
           <pattern id="maintStripes" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -3232,14 +3299,12 @@ function Home() {
             </>
           ) : (
             <>
-              <button className="tab" type="button" role="tab" aria-pressed={view === "home"} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setView("home"); }}>Home</button>
               <button className="tab" type="button" role="tab" aria-pressed={view === "mgrtodo"} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setView("mgrtodo"); }}>To-Do</button>
               <button className="tab" type="button" role="tab" aria-pressed={view === "cameras"} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setView("cameras"); }}>Cameras</button>
               <button className="tab" type="button" role="tab" aria-pressed={view === "mow"} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setView("mow"); }}>Mow</button>
               <button className="tab" type="button" role="tab" aria-pressed={view === "handyman"} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setView("handyman"); }}>Maintenance</button>
               <button className="tab" type="button" role="tab" aria-pressed={view === "plant"} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setView("plant"); }}>Treatment Plant</button>
               <button className="tab" type="button" role="tab" aria-pressed={view === "vendors"} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setBackupOpen(false); setView("vendors"); }}>Vendors</button>
-              <button className="tab tab-end" type="button" role="tab" aria-pressed={view === "register"} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setView("register"); }}>Register</button>
             </>
           )}
           {manager || showMoney ? (
@@ -3483,7 +3548,7 @@ function Home() {
           {!hydrated ? (
             <p className="qb-note">Loading saved lots…</p>
           ) : view === "home" ? (
-            showMoney || manager ? <HomeBoard lots={lots} onOpen={(id) => setView(id as typeof view)} /> : null
+            showMoney ? <HomeBoard lots={lots} onOpen={(id) => setView(id as typeof view)} /> : null
           ) : view === "plant" ? (
             <TreatmentPlant />
           ) : view === "cameras" ? (
