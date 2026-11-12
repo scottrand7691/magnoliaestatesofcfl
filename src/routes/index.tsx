@@ -286,6 +286,7 @@ function changedLots(current: Lot[], incoming: Lot[]) {
   return lines.slice(0, 8);
 }
 const HARD_COPY = "https://raw.githubusercontent.com/scottrand7691/mag-estates-master-app/main/magnolia-register.json";
+const LIVE_HOSTS = ["https://apple-opal-jade-beam.grok.me"];
 
 async function officeBook(): Promise<RegisterBook | null> {
   let server: RegisterBook | null = null;
@@ -2843,31 +2844,6 @@ function Home() {
 
   function saveLot(next: Lot) {
     const prevLot = lotsRef.current.find((item) => item.id === next.id);
-    if (manager && prevLot && !("managerRequest" in (next as Lot) && next.managerRequest === null)) {
-      const skip = new Set(["id", "managerRequest", "residentRequest", "history", "maintLog", "guests", "stickies", "otherDocs"]);
-      const patch: Partial<Lot> = { ...(prevLot.managerRequest?.patch ?? {}) };
-      for (const key of Object.keys(next) as (keyof Lot)[]) {
-        if (skip.has(String(key))) continue;
-        if (JSON.stringify(prevLot[key] ?? "") !== JSON.stringify(next[key] ?? "")) patch[key] = next[key] as never;
-      }
-      if (!Object.keys(patch).length) return;
-      const held = withEmptyMow({ ...prevLot, managerRequest: { at: new Date().toISOString(), by: managerName || "Manager", patch } });
-      setLots((prev) => {
-        const nextLots = prev.map((item) => (item.id === held.id ? held : item));
-        lotsRef.current = nextLots;
-        if (hydratedRef.current) {
-          rememberLots(nextLots);
-          const sent = masterPayload(nextLots, nextLots.map((lot) => lot.id));
-          markOwnSave(sent.saved);
-          localSaved.current = sent.saved;
-          seenRemote.current = sent.saved;
-          void writeMaster({ data: { ...sent, replace: true } }).catch(() => setQbNote("Could not send the change to the landlord."));
-        }
-        return nextLots;
-      });
-      setQbNote(`Lot ${held.lot} sent to the landlord for approval.`);
-      return;
-    }
     const parkRate = lotsRef.current.find((item) => !isOutsideLot(item) && item.status === "Occupied" && (item.lotRent ?? "").trim())?.lotRent?.trim() || "540";
     const draft = !isOutsideLot(next) && next.status === "Occupied" && !(next.lotRent ?? "").trim() ? { ...next, lotRent: parkRate } : next;
     const lotRentChanged = Boolean(prevLot && (prevLot.lotRent ?? "").trim() && draft.status === "Occupied" && (prevLot.lotRent ?? "") !== (draft.lotRent ?? ""));
@@ -2890,8 +2866,11 @@ function Home() {
       lotsRef.current = nextLots;
       if (hydratedRef.current) {
         rememberLots(nextLots);
-        if (prevLot?.managerRequest || prevLot?.residentRequest || edited.residentRequest) void pushMaster(nextLots, [edited.id], true);
-        else queueMaster(nextLots);
+        const sent = masterPayload(nextLots, [edited.id]);
+        markOwnSave(sent.saved);
+        localSaved.current = sent.saved;
+        seenRemote.current = sent.saved;
+        void writeMaster({ data: { ...sent, replace: true } }).catch(() => setQbNote("Could not save that change."));
       }
       return nextLots;
     });
@@ -3072,47 +3051,6 @@ function Home() {
           </div>
         </div>
       ) : null}
-      {showMoney ? (() => {
-        const managerAsk = lots.find((lot) => lot.managerRequest?.patch && Object.keys(lot.managerRequest.patch).length);
-        if (managerAsk) {
-          return (
-            <ManagerChangePopup
-              lot={managerAsk}
-              onApprove={() => saveLot({ ...managerAsk, ...managerAsk.managerRequest!.patch, managerRequest: null, changeLog: [{ at: new Date().toISOString(), by: managerAsk.managerRequest?.by || "Manager", action: "approved", summary: Object.keys(managerAsk.managerRequest?.patch ?? {}).slice(0, 6).join(", ") || "Change" }, ...(managerAsk.changeLog ?? [])] })}
-              onDeny={() => saveLot({ ...managerAsk, managerRequest: null, changeLog: [{ at: new Date().toISOString(), by: managerAsk.managerRequest?.by || "Manager", action: "denied", summary: Object.keys(managerAsk.managerRequest?.patch ?? {}).slice(0, 6).join(", ") || "Change" }, ...(managerAsk.changeLog ?? [])] })}
-            />
-          );
-        }
-        const residentAsk = lots.find((lot) => lot.residentRequest);
-        if (!residentAsk?.residentRequest) return null;
-        const ask = residentAsk.residentRequest;
-        const guests = [...(residentAsk.guests ?? [])];
-        if (ask.guestCard) {
-          if (guests[0]) guests[0] = { ...guests[0], card: ask.guestCard };
-          else guests.push({ ...blankGuest(), card: ask.guestCard });
-        }
-        return (
-          <ResidentChangePopup
-            lot={residentAsk}
-            onApprove={() => saveLot({
-              ...residentAsk,
-              name: ask.name,
-              phone: ask.phone,
-              email: ask.email,
-              homeYear: ask.homeYear ?? residentAsk.homeYear,
-              homeMake: ask.homeMake ?? residentAsk.homeMake,
-              homeModel: ask.homeModel ?? residentAsk.homeModel,
-              homeWidth: ask.homeWidth ?? residentAsk.homeWidth,
-              homeLength: ask.homeLength ?? residentAsk.homeLength,
-              homeWide: ask.homeWide === "Single Wide" || ask.homeWide === "Double Wide" ? ask.homeWide : residentAsk.homeWide,
-              guests,
-              guest: guests.length ? String(Math.min(guests.length, 5)) : residentAsk.guest,
-              residentRequest: null,
-            })}
-            onDeny={() => saveLot({ ...residentAsk, residentRequest: null })}
-          />
-        );
-      })() : null}
       <svg className="icon-defs" width="0" height="0" aria-hidden="true">
         <defs>
           <pattern id="maintStripes" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
