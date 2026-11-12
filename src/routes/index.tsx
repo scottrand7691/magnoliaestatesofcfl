@@ -5594,7 +5594,7 @@ function LotPanel({ lot, lots, onSave, onCommit, onOpen, onRentRoll, onAlert, fo
             <p className="pet-title">Pets</p>
             <PetSelects dogs={lot.dogs ?? ""} cats={lot.cats ?? ""} onChange={save} />
           </div>
-          <LotExtras values={lot} part="personal" onChange={save} />
+          <LotExtras values={current} part="personal" onChange={save} />
           <div className="pet-block">
             <label className="email-field">
               <span>Email</span>
@@ -5611,7 +5611,7 @@ function LotPanel({ lot, lots, onSave, onCommit, onOpen, onRentRoll, onAlert, fo
       {tab === "home" ? (
         <>
           <HomeDetails lot={lot} onChange={save} />
-          <LotExtras values={lot} part="home" onChange={save} />
+          <LotExtras values={current} part="home" onChange={save} />
           <div className="pet-block">
             <p className="pet-title">Insurance</p>
             <HomeInsuranceFields
@@ -5667,7 +5667,7 @@ function LotPanel({ lot, lots, onSave, onCommit, onOpen, onRentRoll, onAlert, fo
       ) : null}
       {tab === "maintenance" ? (
         <div data-detail="maintenance">
-          <LotExtras values={lot} part="maintenance" onChange={save} />
+          <LotExtras values={current} part="maintenance" onChange={save} />
         </div>
       ) : null}
       {tab === "notes" ? (
@@ -5675,7 +5675,7 @@ function LotPanel({ lot, lots, onSave, onCommit, onOpen, onRentRoll, onAlert, fo
           <p className="pet-title">Issues</p>
           <label className="wiring-field">
             <span>Note</span>
-            <textarea rows={4} value={lot.issues} onChange={(e) => save({ issues: e.target.value })} />
+            <textarea rows={4} value={current.issues ?? ""} onChange={(e) => save({ issues: e.target.value })} />
           </label>
           {lot.stickies?.length ? (
             <div className="lot-stickies">
@@ -5684,7 +5684,7 @@ function LotPanel({ lot, lots, onSave, onCommit, onOpen, onRentRoll, onAlert, fo
               ))}
             </div>
           ) : null}
-          <LotExtras values={lot} part="notice" onChange={save} />
+          <LotExtras values={current} part="notice" onChange={save} />
           <button className="filter" type="button" onClick={onAlert}>
             Emergency broadcast
           </button>
