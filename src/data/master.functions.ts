@@ -27,21 +27,33 @@ const ARCHIVE = "data/archive";
 async function readFileBook(): Promise<MasterBook | null> {
   const { readFile } = await import("node:fs/promises");
   const { join } = await import("node:path");
-  try {
-    const parsed = JSON.parse(await readFile(join(process.cwd(), FILE), "utf8")) as MasterBook;
-    if (!parsed || !Array.isArray(parsed.lots)) return null;
-    return parsed;
-  } catch {
-    return null;
+  for (const file of [join(process.cwd(), FILE), join("/tmp", FILE)]) {
+    try {
+      const parsed = JSON.parse(await readFile(file, "utf8")) as MasterBook;
+      if (!parsed || !Array.isArray(parsed.lots)) continue;
+      return parsed;
+    } catch {
+      /* try the next copy */
+    }
   }
+  return null;
 }
 
 async function writeFileBook(book: MasterBook) {
   const { mkdir, writeFile } = await import("node:fs/promises");
   const { dirname, join } = await import("node:path");
-  const file = join(process.cwd(), FILE);
-  await mkdir(dirname(file), { recursive: true });
-  await writeFile(file, `${JSON.stringify(book)}\n`);
+  const targets = [join(process.cwd(), FILE), join("/tmp", FILE)];
+  let last: unknown = null;
+  for (const file of targets) {
+    try {
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(file, `${JSON.stringify(book)}\n`);
+      return;
+    } catch (err) {
+      last = err;
+    }
+  }
+  throw last instanceof Error ? last : new Error("Could not write the register file");
 }
 
 async function readDbBook(): Promise<{ book: MasterBook | null; ok: boolean }> {
@@ -91,13 +103,17 @@ async function githubToken(forceCli = false) {
     const env = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
     if (env) return env;
   }
-  const { execFile } = await import("node:child_process");
-  return await new Promise<string>((resolve, reject) => {
-    execFile("gh", ["auth", "token"], { timeout: 8000 }, (err, stdout) => {
-      if (err) reject(err);
-      else resolve(String(stdout).trim());
+  try {
+    const { execFile } = await import("node:child_process");
+    return await new Promise<string>((resolve) => {
+      execFile("gh", ["auth", "token"], { timeout: 8000 }, (err, stdout) => {
+        if (err) resolve("");
+        else resolve(String(stdout).trim());
+      });
     });
-  });
+  } catch {
+    return "";
+  }
 }
 
 function hardCopyBody(book: MasterBook) {
@@ -124,11 +140,12 @@ async function putHardCopy(token: string, body: string, sha?: string) {
 
 async function publishToGithub(book: MasterBook) {
   let token = await githubToken();
-  if (!token) throw new Error("No token for the hard copy");
+  if (!token) return false;
   const headers = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "magnolia-estates" };
   let current = await fetch(`https://api.github.com/repos/${SHARED_REPO}/contents/${SHARED_PATH}`, { headers });
   if (current.status === 401) {
     token = await githubToken(true);
+    if (!token) return false;
     headers.Authorization = `Bearer ${token}`;
     current = await fetch(`https://api.github.com/repos/${SHARED_REPO}/contents/${SHARED_PATH}`, { headers });
   }
@@ -144,10 +161,8 @@ async function publishToGithub(book: MasterBook) {
     const slim = hardCopyBody({ ...book, store: undefined });
     if (slim !== body) put = await putHardCopy(token, slim, sha);
   }
-  if (!put.ok) {
-    const detail = await put.text().catch(() => "");
-    throw new Error(`Hard copy was not written (${put.status}) ${detail.slice(0, 160)}`);
-  }
+  if (!put.ok) return false;
+  return true;
 }
 
 async function writeSharedBook(book: MasterBook) {
@@ -242,7 +257,13 @@ export const restoreVersion = createServerFn({ method: "POST" })
     return { saved, lots: archived.lots, count: archived.lots.length };
   });
 
+export async function readLiveBook(): Promise<MasterBook | null> {
+  return readSharedBook();
+}
+
 export const readMaster = createServerFn({ method: "POST" }).handler(async (): Promise<MasterBook | null> => readSharedBook());
+
+export const liveRegister = createServerFn({ method: "GET" }).handler(async (): Promise<MasterBook | null> => readSharedBook());
 
 export const writeMaster = createServerFn({ method: "POST" })
   .validator((data: MasterBook) => {
@@ -262,13 +283,9 @@ export const writeMaster = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     if (data.replace) {
       const book = { saved: data.saved, lots: data.lots, bills: data.bills, mowings: data.mowings, board: data.board, store: data.store };
-      await publishToGithub(book);
-      try {
-        await archiveBook(data);
-        await writeSharedBook(book);
-      } catch {
-        /* the GitHub hard copy is already written */
-      }
+      try { await publishToGithub(book); } catch { /* GitHub is optional */ }
+      try { await archiveBook(data); } catch { /* the published server cannot write local archive folders */ }
+      await writeSharedBook(book);
       return { ok: true as const, count: data.lots.length, shared: true as const };
     }
     const current = await readSharedBook();
@@ -310,7 +327,7 @@ export const writeMaster = createServerFn({ method: "POST" })
       if (JSON.stringify(current.lots) === JSON.stringify(merged) && JSON.stringify(current.bills ?? null) === JSON.stringify(data.bills ?? current.bills ?? null) && JSON.stringify(current.mowings ?? null) === JSON.stringify(data.mowings ?? current.mowings ?? null) && JSON.stringify(current.board ?? null) === JSON.stringify(data.board ?? current.board ?? null) && JSON.stringify(quietStore(current.store)) === JSON.stringify(quietStore(store))) {
         return { ok: true as const, count: merged.length };
       }
-      await archiveBook(current);
+      try { await archiveBook(current); } catch { /* a failed archive should not block the save */ }
       await writeSharedBook({ saved: data.saved, lots: merged, bills: data.bills ?? current.bills, mowings: data.mowings ?? current.mowings, board: data.board ?? current.board, store });
       return { ok: true as const, count: merged.length };
     }

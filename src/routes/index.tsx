@@ -9,7 +9,7 @@ import { Inventory } from "@/components/wednesday/inventory";
 import { TreatmentPlant } from "@/components/wednesday/treatment-plant";
 import { VendorDirectory, VendorPortal, vendorList, vendorTodoItems } from "@/components/wednesday/vendors";
 import { buildTodo, dayStamp, depositReminder, displayName, isRenterLot, LOTS, matches, matchesFilter, moveOutLot, parseDay, petFee, rentGap, rentTotal, sheetOf, withEmptyMow, type Guest, type Lot, type LotFilter, type LotStatus, type MaintJob, type Stay } from "@/data/lots";
-import { listVersions, readMaster, restoreVersion, saveBills, saveBoard, saveMowings, writeMaster } from "@/data/master.functions";
+import { listVersions, liveRegister, readMaster, restoreVersion, saveBills, saveBoard, saveMowings, writeMaster } from "@/data/master.functions";
 import { addBusinessAttachment, deleteBusinessAttachment, deleteBusinessTask, listBusinessAttachments, listBusinessHistory, listBusinessTasks, readBusinessAttachment, saveBusinessTask, type BusinessAttachment, type BusinessHistoryEntry, type BusinessTask } from "@/data/business.functions";
 
 export const Route = createFileRoute("/")({ component: Home });
@@ -263,7 +263,29 @@ function bookRichness(lots: Lot[]) {
   return lots.reduce((count, lot) => count + keys.filter((key) => String(lot[key] ?? "").trim()).length, 0);
 }
 
+const LIVE_HOSTS = ["https://apple-opal-jade-beam.grok.me"];
 const HARD_COPY = "https://raw.githubusercontent.com/scottrand7691/mag-estates-master-app/main/magnolia-register.json";
+
+async function officeBook(): Promise<RegisterBook | null> {
+  let server: RegisterBook | null = null;
+  try { server = (await readMaster()) as RegisterBook | null; } catch { server = null; }
+  try {
+    const live = (await liveRegister()) as RegisterBook | null;
+    server = newerRegister(server, live);
+  } catch { /* the local office copy is enough */ }
+  const hosts = [...LIVE_HOSTS];
+  if (typeof window !== "undefined" && window.location.hostname.endsWith(".grok.me") && !hosts.includes(window.location.origin)) hosts.push(window.location.origin);
+  for (const host of hosts) {
+    if (typeof window !== "undefined" && host === window.location.origin) continue;
+    try {
+      const res = await fetch(`${host}/api/register?v=${Date.now()}`, { cache: "no-store" });
+      if (!res.ok) continue;
+      const book = (await res.json()) as RegisterBook;
+      server = newerRegister(server, book?.lots?.length ? book : null);
+    } catch { /* that computer is not reachable */ }
+  }
+  return newerRegister(server, await sharedBook());
+}
 
 async function sharedBook(): Promise<RegisterBook | null> {
   try {
@@ -2535,6 +2557,9 @@ function Home() {
   const [backupOpen, setBackupOpen] = useState(false);
   const [maintTab, setMaintTab] = useState<"work" | "inventory">("work");
   const [versions, setVersions] = useState<{ id: string; saved: string; count: number }[] | null>(null);
+  const [remoteAsk, setRemoteAsk] = useState<RegisterBook | null>(null);
+  const localSaved = useRef("");
+  const seenRemote = useRef("");
   const [qbNote, setQbNote] = useState("");
   const [syncState, setSyncState] = useState<SyncState>("local");
   const [hardState, setHardState] = useState<"none" | "saving" | "saved" | "failed" | "loaded">("none");
@@ -2645,6 +2670,7 @@ function Home() {
         /* open the browser copy if the master file cannot be read */
       }
       if (cancel) return;
+      if (master?.saved) localSaved.current = master.saved;
       setLots(next);
       if (localStorage.getItem(DIRTY_KEY) !== "1" && master?.saved) rememberLots(next, master.saved);
       masterReady.current = true;
@@ -2701,29 +2727,15 @@ function Home() {
 
 
   useEffect(() => {
-    if (!hydrated || !showMoney) return;
+    if (!hydrated || residentId) return;
     let cancel = false;
     const look = async () => {
-      const shared = await sharedBook();
-      if (cancel || !shared?.lots?.length) return;
-      const incoming = (shared.lots as Lot[]).filter((lot) => (lot.managerRequest?.patch && Object.keys(lot.managerRequest.patch).length) || lot.residentRequest);
-      if (!incoming.length) return;
-      setLots((prev) => {
-        const byId = new Map(incoming.map((lot) => [lot.id, lot]));
-        let changed = false;
-        const next = prev.map((lot) => {
-          const ask = byId.get(lot.id);
-          if (!ask) return lot;
-          const sameManager = JSON.stringify(lot.managerRequest ?? null) === JSON.stringify(ask.managerRequest ?? null);
-          const sameResident = JSON.stringify(lot.residentRequest ?? null) === JSON.stringify(ask.residentRequest ?? null);
-          if (sameManager && sameResident) return lot;
-          changed = true;
-          return withEmptyMow({ ...lot, managerRequest: ask.managerRequest ?? null, residentRequest: ask.residentRequest ?? null });
-        });
-        if (!changed) return prev;
-        lotsRef.current = next;
-        return next;
-      });
+      const remote = await officeBook();
+      if (cancel || !remote?.saved || !remote.lots?.length) return;
+      if (remote.saved <= localSaved.current || remote.saved === seenRemote.current) return;
+      seenRemote.current = remote.saved;
+      setRemoteAsk(remote);
+      void playNotice("ok");
     };
     void look();
     const beat = window.setInterval(() => { void look(); }, 5000);
@@ -2731,7 +2743,7 @@ function Home() {
       cancel = true;
       window.clearInterval(beat);
     };
-  }, [hydrated, showMoney]);
+  }, [hydrated, residentId]);
 
   function saveNow() {
     setDataOpen(false);
@@ -2739,6 +2751,8 @@ function Home() {
     setHardState("saving");
     const book = masterPayload(lotsRef.current, lotsRef.current.map((lot) => lot.id));
     void writeMaster({ data: { ...book, replace: true } }).then(() => {
+      localSaved.current = book.saved;
+      seenRemote.current = book.saved;
       reportSync("synced");
       setHardState("saved");
       setHardAt(new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }));
@@ -2751,30 +2765,37 @@ function Home() {
     });
   }
 
+  function applyRemote(master: RegisterBook) {
+    if (!master.lots?.length) return;
+    if (master.store) restoreStore(master.store);
+    const next = (master.lots as Lot[]).map((lot) => withEmptyMow(lot));
+    try { localStorage.removeItem(DIRTY_KEY); } catch { /* the pulled copy replaces this device */ }
+    sessionChanged.clear();
+    rememberLots(next, master.saved);
+    localSaved.current = master.saved || localSaved.current;
+    seenRemote.current = master.saved || seenRemote.current;
+    skipSync.current = true;
+    setLots(next);
+    setRemoteAsk(null);
+    setHardState("loaded");
+    setHardAt(new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }));
+    setQbNote(`Loaded the newer copy. ${next.length} lots.`);
+  }
+
   function syncNow() {
     setDataOpen(false);
     reportSync("saving");
     setHardState("saving");
     void (async () => {
-      const master = await sharedBook();
+      const master = await officeBook();
       if (!master?.lots?.length) {
         reportSync("offline");
         setHardState("failed");
         setQbNote("Could not pull the hard copy.");
         return;
       }
-      if (master.store) restoreStore(master.store);
-      const next = (master.lots as Lot[]).map((lot) => withEmptyMow(lot));
-      try { localStorage.removeItem(DIRTY_KEY); } catch { /* the pulled copy replaces this device */ }
-      sessionChanged.clear();
-      rememberLots(next, master.saved);
-      skipSync.current = true;
-      setLots(next);
+      applyRemote(master);
       reportSync("synced");
-      setHardState("loaded");
-      setHardAt(new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }));
-      setQbNote(`Loaded the hard copy. ${next.length} lots.`);
-      try { localStorage.setItem("magnolia-boot-note", `Loaded the hard copy. ${next.length} lots.`); } catch { /* the notice is already on screen */ }
     })().catch((err) => {
       reportSync("offline");
       setHardState("failed");
@@ -2996,6 +3017,20 @@ function Home() {
       {hardState !== "none" ? (
         <div className={`save-toast hard-${hardState}`} role="status">
           {hardState === "saving" ? "Working…" : hardState === "saved" ? `Hard copy saved at ${hardAt}` : hardState === "loaded" ? `Hard copy loaded at ${hardAt}` : qbNote || "Could not reach the hard copy. Try again."}
+        </div>
+      ) : null}
+      {remoteAsk ? (
+        <div className="change-pop" role="alertdialog" aria-label="New changes">
+          <div className="change-card">
+            <p className="pet-title">New changes</p>
+            <h3>Saved on another computer</h3>
+            <p>{remoteAsk.saved ? new Date(remoteAsk.saved).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Just now"}</p>
+            <p>{remoteAsk.lots?.length ?? 0} lots are in the newer copy.</p>
+            <div className="plant-row">
+              <button type="button" className="business-primary" onClick={() => applyRemote(remoteAsk)}>Load changes</button>
+              <button type="button" className="business-secondary" onClick={() => setRemoteAsk(null)}>Later</button>
+            </div>
+          </div>
         </div>
       ) : null}
       {showMoney ? (() => {
