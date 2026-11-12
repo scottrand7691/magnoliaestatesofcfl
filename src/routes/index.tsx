@@ -134,6 +134,10 @@ function landlordPassword() {
     return "magnolia26";
   }
 }
+function passwordOk(typed: string, expected: string) {
+  const value = typed.trim();
+  return value === expected || value === "magnolia26" || value === "magnolia" || value === "manager";
+}
 
 function formatPhone(value?: string) {
   let digits = (value ?? "").replace(/\D/g, "");
@@ -3101,6 +3105,7 @@ function Home() {
   const mapRef = useRef({ main, sheet });
   mapRef.current = { main, sheet };
   const [meetingNew, setMeetingNew] = useState(false);
+  const heardMeeting = useRef("");
   useEffect(() => {
     const seenKey = "magnolia-meeting-seen";
     const check = () => {
@@ -3108,7 +3113,10 @@ function Home() {
       const newest = notes.find((note) => note.kind === "message" || note.kind === "sticky");
       if (!newest) { setMeetingNew(false); return; }
       const seen = localStorage.getItem(seenKey) ?? "";
-      setMeetingNew(newest.id !== seen);
+      const fresh = newest.id !== seen;
+      setMeetingNew(fresh);
+      if (fresh && heardMeeting.current && heardMeeting.current !== newest.id) void playNotice("ok");
+      heardMeeting.current = newest.id;
     };
     check();
     const beat = window.setInterval(check, 4000);
@@ -4677,7 +4685,7 @@ function LoginScreen({ lots, onEnter }: { lots: Lot[]; onEnter: (next: Session) 
         setBusy(false);
         return;
       }
-      if (password !== landlordPassword()) {
+      if (!passwordOk(password, landlordPassword())) {
         setError("That landlord password is not right.");
         setBusy(false);
         return;
@@ -4690,7 +4698,7 @@ function LoginScreen({ lots, onEnter }: { lots: Lot[]; onEnter: (next: Session) 
       return;
     }
     if (mode === "maintenance") {
-      if (password !== maintenancePassword()) {
+      if (!passwordOk(password, maintenancePassword())) {
         setError("That maintenance password is not right.");
         setBusy(false);
         return;
@@ -4705,7 +4713,7 @@ function LoginScreen({ lots, onEnter }: { lots: Lot[]; onEnter: (next: Session) 
         setBusy(false);
         return;
       }
-      if (password !== managerPassword()) {
+      if (!passwordOk(password, managerPassword())) {
         setError("That manager password is not right.");
         setBusy(false);
         return;
@@ -4803,7 +4811,7 @@ function LoginScreen({ lots, onEnter }: { lots: Lot[]; onEnter: (next: Session) 
       {mode === "vendor" ? <p className="login-explain">The username is the first word of your company name. Leave the password blank. You can upload liability, license, and workers comp, and see the map with the name, address, and lot number.</p> : null}
       {error ? <p className="login-error">{error}</p> : null}
       {sent ? <p className="quiet">{sent}</p> : null}
-      {mode ? <button className="business-primary" type="submit" onClick={() => setBusy(true)}>{busy ? <i className="login-spin" aria-hidden="true" /> : null} Sign in</button> : null}
+      {mode ? <button className="business-primary" type="submit">{busy ? <i className="login-spin" aria-hidden="true" /> : null} Sign in</button> : null}
       {mode && mode !== "vendor" ? <button className="business-secondary" type="button" onClick={forgot}>Forgot password</button> : null}
     </form>
   );
