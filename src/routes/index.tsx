@@ -199,7 +199,13 @@ function rememberLots(lots: Lot[], savedAt?: string) {
   }
 }
 
-let masterTimer = 0;
+let ownSaveUntil = 0;
+function markOwnSave(saved?: string) {
+  ownSaveUntil = Date.now() + 30000;
+  if (saved) {
+    try { localStorage.setItem(STORAGE_AT, saved); } catch { /* the in-memory mark still holds */ }
+  }
+}
 let holdSyncUntil = 0;
 const sessionChanged = new Set<string>();
 type SyncState = "local" | "synced" | "saving" | "offline";
@@ -263,7 +269,22 @@ function bookRichness(lots: Lot[]) {
   return lots.reduce((count, lot) => count + keys.filter((key) => String(lot[key] ?? "").trim()).length, 0);
 }
 
-const LIVE_HOSTS = ["https://apple-opal-jade-beam.grok.me"];
+function changedLots(current: Lot[], incoming: Lot[]) {
+  const byId = new Map(current.map((lot) => [lot.id, lot]));
+  const skip = new Set(["history", "changeLog", "maintLog", "managerRequest", "residentRequest"]);
+  const lines: string[] = [];
+  for (const next of incoming) {
+    const prev = byId.get(next.id);
+    if (!prev) {
+      lines.push(`Lot ${next.lot} added`);
+      continue;
+    }
+    const fields = (Object.keys(next) as (keyof Lot)[]).filter((key) => !skip.has(String(key)) && JSON.stringify(prev[key] ?? "") !== JSON.stringify(next[key] ?? ""));
+    if (!fields.length) continue;
+    lines.push(`Lot ${next.lot} ${next.name || ""}`.trim() + ` — ${fields.slice(0, 4).join(", ")}`);
+  }
+  return lines.slice(0, 8);
+}
 const HARD_COPY = "https://raw.githubusercontent.com/scottrand7691/mag-estates-master-app/main/magnolia-register.json";
 
 async function officeBook(): Promise<RegisterBook | null> {
@@ -362,6 +383,7 @@ async function pushMaster(lots: Lot[], changedIds?: string[], replace = false) {
   }
   try {
     const payload = { ...masterPayload(lots, ids), replace };
+    markOwnSave(payload.saved);
     await writeMaster({ data: payload });
     for (const id of ids) sessionChanged.delete(id);
     reportSync("synced");
@@ -2558,6 +2580,7 @@ function Home() {
   const [maintTab, setMaintTab] = useState<"work" | "inventory">("work");
   const [versions, setVersions] = useState<{ id: string; saved: string; count: number }[] | null>(null);
   const [remoteAsk, setRemoteAsk] = useState<RegisterBook | null>(null);
+  const [remoteLines, setRemoteLines] = useState<string[]>([]);
   const localSaved = useRef("");
   const seenRemote = useRef("");
   const [qbNote, setQbNote] = useState("");
@@ -2733,7 +2756,18 @@ function Home() {
       const remote = await officeBook();
       if (cancel || !remote?.saved || !remote.lots?.length) return;
       if (remote.saved <= localSaved.current || remote.saved === seenRemote.current) return;
+      if (Date.now() < ownSaveUntil) {
+        localSaved.current = remote.saved;
+        seenRemote.current = remote.saved;
+        return;
+      }
+      const lines = changedLots(lotsRef.current, remote.lots as Lot[]);
       seenRemote.current = remote.saved;
+      if (!lines.length) {
+        localSaved.current = remote.saved;
+        return;
+      }
+      setRemoteLines(lines);
       setRemoteAsk(remote);
       void playNotice("ok");
     };
@@ -2750,6 +2784,9 @@ function Home() {
     reportSync("saving");
     setHardState("saving");
     const book = masterPayload(lotsRef.current, lotsRef.current.map((lot) => lot.id));
+    markOwnSave(book.saved);
+    localSaved.current = book.saved;
+    seenRemote.current = book.saved;
     void writeMaster({ data: { ...book, replace: true } }).then(() => {
       localSaved.current = book.saved;
       seenRemote.current = book.saved;
@@ -2777,6 +2814,7 @@ function Home() {
     skipSync.current = true;
     setLots(next);
     setRemoteAsk(null);
+    setRemoteLines([]);
     setHardState("loaded");
     setHardAt(new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }));
     setQbNote(`Loaded the newer copy. ${next.length} lots.`);
@@ -2819,7 +2857,11 @@ function Home() {
         lotsRef.current = nextLots;
         if (hydratedRef.current) {
           rememberLots(nextLots);
-          void writeMaster({ data: { ...masterPayload(nextLots, nextLots.map((lot) => lot.id)), replace: true } }).catch(() => setQbNote("Could not send the change to the landlord."));
+          const sent = masterPayload(nextLots, nextLots.map((lot) => lot.id));
+          markOwnSave(sent.saved);
+          localSaved.current = sent.saved;
+          seenRemote.current = sent.saved;
+          void writeMaster({ data: { ...sent, replace: true } }).catch(() => setQbNote("Could not send the change to the landlord."));
         }
         return nextLots;
       });
@@ -3020,16 +3062,13 @@ function Home() {
         </div>
       ) : null}
       {remoteAsk ? (
-        <div className="change-pop" role="alertdialog" aria-label="New changes">
-          <div className="change-card">
-            <p className="pet-title">New changes</p>
-            <h3>Saved on another computer</h3>
-            <p>{remoteAsk.saved ? new Date(remoteAsk.saved).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Just now"}</p>
-            <p>{remoteAsk.lots?.length ?? 0} lots are in the newer copy.</p>
-            <div className="plant-row">
-              <button type="button" className="business-primary" onClick={() => applyRemote(remoteAsk)}>Load changes</button>
-              <button type="button" className="business-secondary" onClick={() => setRemoteAsk(null)}>Later</button>
-            </div>
+        <div className="remote-note" role="status">
+          <p className="pet-title">Saved on another computer</p>
+          <p>{remoteAsk.saved ? new Date(remoteAsk.saved).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Just now"}</p>
+          {remoteLines.map((line) => <p key={line}>{line}</p>)}
+          <div className="plant-row">
+            <button type="button" className="business-primary" onClick={() => applyRemote(remoteAsk)}>Load</button>
+            <button type="button" className="business-secondary" onClick={() => { setRemoteAsk(null); setRemoteLines([]); }}>Dismiss</button>
           </div>
         </div>
       ) : null}
