@@ -9,7 +9,7 @@ import { Inventory } from "@/components/wednesday/inventory";
 import { TreatmentPlant } from "@/components/wednesday/treatment-plant";
 import { VendorDirectory, VendorPortal, vendorList, vendorTodoItems } from "@/components/wednesday/vendors";
 import { buildTodo, dayStamp, depositReminder, displayName, isRenterLot, LOTS, matches, matchesFilter, moveOutLot, parseDay, petFee, rentGap, rentTotal, sheetOf, withEmptyMow, type Guest, type Lot, type LotFilter, type LotStatus, type MaintJob, type Stay } from "@/data/lots";
-import { listVersions, readMaster, restoreVersion, saveBills, saveBoard, saveMowings, writeMaster } from "@/data/master.functions";
+import { listVersions, readMaster, restoreVersion, saveBills, saveBoard, saveHardCopy, saveMowings, writeMaster } from "@/data/master.functions";
 import { addBusinessAttachment, deleteBusinessAttachment, deleteBusinessTask, listBusinessAttachments, listBusinessHistory, listBusinessTasks, readBusinessAttachment, saveBusinessTask, type BusinessAttachment, type BusinessHistoryEntry, type BusinessTask } from "@/data/business.functions";
 
 export const Route = createFileRoute("/")({ component: Home });
@@ -263,8 +263,18 @@ function bookRichness(lots: Lot[]) {
   return lots.reduce((count, lot) => count + keys.filter((key) => String(lot[key] ?? "").trim()).length, 0);
 }
 
-const HARD_COPY = "https://api.github.com/repos/scottrand7691/mag-estates-master-app/contents/magnolia-register.json";
-const HARD_TOKEN = "ghu_fYkCNPEuDzq6qGSjfjEQj7FXB1aoHW06CHOY";
+const HARD_COPY = "https://raw.githubusercontent.com/scottrand7691/mag-estates-master-app/main/magnolia-register.json";
+
+async function sharedBook(): Promise<RegisterBook | null> {
+  try {
+    const res = await fetch(`${HARD_COPY}?v=${Date.now()}`, { cache: "no-store" });
+    if (!res.ok) return null;
+    const book = (await res.json()) as RegisterBook;
+    return book?.lots?.length ? book : null;
+  } catch {
+    return null;
+  }
+}
 
 async function playNotice(kind: "ok" | "bad") {
   try {
@@ -287,45 +297,6 @@ async function playNotice(kind: "ok" | "bad") {
   } catch {
     /* sound is optional */
   }
-}
-
-async function writeHardCopy(book: RegisterBook) {
-  const headers = { Authorization: `Bearer ${HARD_TOKEN}`, Accept: "application/vnd.github+json", "Content-Type": "application/json" };
-  const current = await fetch(`${HARD_COPY}?v=${Date.now()}`, { cache: "no-store", headers });
-  const sha = current.ok ? ((await current.json()) as { sha?: string }).sha : undefined;
-  const slim = { saved: book.saved, lots: book.lots, bills: book.bills, mowings: book.mowings, board: book.board, store: book.store };
-  const put = await fetch(HARD_COPY, {
-    method: "PUT",
-    headers,
-    body: JSON.stringify({ message: "Update Magnolia hard copy", content: btoa(unescape(encodeURIComponent(JSON.stringify(slim)))), sha }),
-  });
-  if (!put.ok) throw new Error(`Hard copy was not written (${put.status})`);
-}
-
-async function sharedBook(): Promise<RegisterBook | null> {
-  const urls = [
-    `${HARD_COPY}?v=${Date.now()}`,
-    `https://raw.githubusercontent.com/scottrand7691/mag-estates-master-app/main/magnolia-register.json?v=${Date.now()}`,
-  ];
-  for (const url of urls) {
-    try {
-      const res = await fetch(url, {
-        cache: "no-store",
-        headers: url.includes("api.github.com")
-          ? { Authorization: `Bearer ${HARD_TOKEN}`, Accept: "application/vnd.github+json" }
-          : { Accept: "application/json" },
-      });
-      if (!res.ok) continue;
-      const data = await res.json();
-      const book = (data?.content
-        ? JSON.parse(atob(String(data.content).replace(/\s/g, "")))
-        : data) as RegisterBook;
-      if (book?.lots?.length) return book;
-    } catch {
-      /* try the next copy */
-    }
-  }
-  return null;
 }
 
 async function publishedBook(): Promise<RegisterBook | null> {
@@ -2714,7 +2685,7 @@ function Home() {
     reportSync("saving");
     setHardState("saving");
     const book = masterPayload(lotsRef.current, lotsRef.current.map((lot) => lot.id));
-    void writeHardCopy(book).then(() => {
+    void saveHardCopy({ data: book }).then(() => {
       reportSync("synced");
       setHardState("saved");
       setHardAt(new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }));
@@ -2774,7 +2745,7 @@ function Home() {
         lotsRef.current = nextLots;
         if (hydratedRef.current) {
           rememberLots(nextLots);
-          void writeHardCopy(masterPayload(nextLots, nextLots.map((lot) => lot.id))).catch(() => setQbNote("Could not send the change to the landlord."));
+          void saveHardCopy({ data: masterPayload(nextLots, nextLots.map((lot) => lot.id)) }).catch(() => setQbNote("Could not send the change to the landlord."));
         }
         return nextLots;
       });
@@ -2969,7 +2940,7 @@ function Home() {
       {hardState === "saving" || syncState === "saving" ? <div className="load-bar" role="progressbar" aria-label="Working" /> : null}
       {hardState !== "none" ? (
         <div className={`save-toast hard-${hardState}`} role="status">
-          {hardState === "saving" ? "Working…" : hardState === "saved" ? `Hard copy saved at ${hardAt}` : hardState === "loaded" ? `Hard copy loaded at ${hardAt}` : "Could not reach the hard copy. Try again."}
+          {hardState === "saving" ? "Working…" : hardState === "saved" ? `Hard copy saved at ${hardAt}` : hardState === "loaded" ? `Hard copy loaded at ${hardAt}` : qbNote || "Could not reach the hard copy. Try again."}
         </div>
       ) : null}
       {showMoney ? (() => {

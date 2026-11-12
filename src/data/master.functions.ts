@@ -110,7 +110,10 @@ async function publishToGithub(book: MasterBook) {
     headers,
     body: JSON.stringify({ message: "Update shared Magnolia register", content: Buffer.from(body).toString("base64"), sha }),
   });
-  if (!put.ok) throw new Error(`Hard copy was not written (${put.status})`);
+  if (!put.ok) {
+    const detail = await put.text().catch(() => "");
+    throw new Error(`Hard copy was not written (${put.status}) ${detail.slice(0, 160)}`);
+  }
 }
 
 async function writeSharedBook(book: MasterBook) {
@@ -206,6 +209,26 @@ export const restoreVersion = createServerFn({ method: "POST" })
   });
 
 export const readMaster = createServerFn({ method: "POST" }).handler(async (): Promise<MasterBook | null> => readSharedBook());
+
+export const saveHardCopy = createServerFn({ method: "POST" })
+  .validator((data: MasterBook) => {
+    if (!data || !Array.isArray(data.lots) || data.lots.length === 0) throw new Error("Hard copy needs a lot list");
+    const store = data.store && typeof data.store === "object" ? Object.fromEntries(Object.entries(data.store).filter((entry): entry is [string, string] => typeof entry[0] === "string" && typeof entry[1] === "string")) : undefined;
+    return {
+      saved: typeof data.saved === "string" ? data.saved : new Date().toISOString(),
+      lots: data.lots,
+      bills: Array.isArray(data.bills) ? data.bills : undefined,
+      mowings: Array.isArray(data.mowings) ? data.mowings : undefined,
+      board: Array.isArray(data.board) ? data.board : undefined,
+      store,
+    };
+  })
+  .handler(async ({ data }) => {
+    const book = { saved: data.saved, lots: data.lots, bills: data.bills, mowings: data.mowings, board: data.board, store: data.store };
+    await writeSharedBook(book);
+    await publishToGithub(book);
+    return { ok: true as const, count: data.lots.length };
+  });
 
 export const writeMaster = createServerFn({ method: "POST" })
   .validator((data: MasterBook) => {
