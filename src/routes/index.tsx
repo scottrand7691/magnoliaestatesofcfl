@@ -2697,44 +2697,6 @@ function Home() {
 
 
 
-  const handledAsks = useRef(new Set<string>());
-  function askKey(lot: { id: string; managerRequest?: { at?: string } | null; residentRequest?: { at?: string } | null }) {
-    return `${lot.id}|${lot.managerRequest?.at ?? ""}|${lot.residentRequest?.at ?? ""}`;
-  }
-
-  useEffect(() => {
-    if (!hydrated || !showMoney) return;
-    let cancel = false;
-    const look = async () => {
-      const shared = await sharedBook();
-      if (cancel || !shared?.lots?.length) return;
-      const incoming = (shared.lots as Lot[]).filter((lot) => ((lot.managerRequest?.patch && Object.keys(lot.managerRequest.patch).length) || lot.residentRequest) && !handledAsks.current.has(askKey(lot)));
-      if (!incoming.length) return;
-      setLots((prev) => {
-        const byId = new Map(incoming.map((lot) => [lot.id, lot]));
-        let changed = false;
-        const next = prev.map((lot) => {
-          const ask = byId.get(lot.id);
-          if (!ask || handledAsks.current.has(askKey(ask))) return lot;
-          const sameManager = JSON.stringify(lot.managerRequest ?? null) === JSON.stringify(ask.managerRequest ?? null);
-          const sameResident = JSON.stringify(lot.residentRequest ?? null) === JSON.stringify(ask.residentRequest ?? null);
-          if (sameManager && sameResident) return lot;
-          changed = true;
-          return withEmptyMow({ ...lot, managerRequest: ask.managerRequest ?? null, residentRequest: ask.residentRequest ?? null });
-        });
-        if (!changed) return prev;
-        lotsRef.current = next;
-        return next;
-      });
-    };
-    void look();
-    const beat = window.setInterval(() => { void look(); }, 5000);
-    return () => {
-      cancel = true;
-      window.clearInterval(beat);
-    };
-  }, [hydrated, showMoney]);
-
   function saveNow() {
     setDataOpen(false);
     reportSync("saving");
@@ -3010,47 +2972,6 @@ function Home() {
           {hardState === "saving" ? "Working…" : hardState === "saved" ? `Hard copy saved at ${hardAt}` : hardState === "loaded" ? `Hard copy loaded at ${hardAt}` : qbNote || "Could not reach the hard copy. Try again."}
         </div>
       ) : null}
-      {showMoney ? (() => {
-        const managerAsk = lots.find((lot) => lot.managerRequest?.patch && Object.keys(lot.managerRequest.patch).length && !handledAsks.current.has(askKey(lot)));
-        if (managerAsk) {
-          return (
-            <ManagerChangePopup
-              lot={managerAsk}
-              onApprove={() => { handledAsks.current.add(askKey(managerAsk)); saveLot({ ...managerAsk, ...managerAsk.managerRequest!.patch, managerRequest: null, changeLog: [{ at: new Date().toISOString(), by: managerAsk.managerRequest?.by || "Manager", action: "approved", summary: Object.keys(managerAsk.managerRequest?.patch ?? {}).slice(0, 6).join(", ") || "Change" }, ...(managerAsk.changeLog ?? [])] }); }}
-              onDeny={() => { handledAsks.current.add(askKey(managerAsk)); saveLot({ ...managerAsk, managerRequest: null, changeLog: [{ at: new Date().toISOString(), by: managerAsk.managerRequest?.by || "Manager", action: "denied", summary: Object.keys(managerAsk.managerRequest?.patch ?? {}).slice(0, 6).join(", ") || "Change" }, ...(managerAsk.changeLog ?? [])] }); }}
-            />
-          );
-        }
-        const residentAsk = lots.find((lot) => lot.residentRequest && !handledAsks.current.has(askKey(lot)));
-        if (!residentAsk?.residentRequest) return null;
-        const ask = residentAsk.residentRequest;
-        const guests = [...(residentAsk.guests ?? [])];
-        if (ask.guestCard) {
-          if (guests[0]) guests[0] = { ...guests[0], card: ask.guestCard };
-          else guests.push({ ...blankGuest(), card: ask.guestCard });
-        }
-        return (
-          <ResidentChangePopup
-            lot={residentAsk}
-            onApprove={() => { handledAsks.current.add(askKey(residentAsk)); saveLot({
-              ...residentAsk,
-              name: ask.name,
-              phone: ask.phone,
-              email: ask.email,
-              homeYear: ask.homeYear ?? residentAsk.homeYear,
-              homeMake: ask.homeMake ?? residentAsk.homeMake,
-              homeModel: ask.homeModel ?? residentAsk.homeModel,
-              homeWidth: ask.homeWidth ?? residentAsk.homeWidth,
-              homeLength: ask.homeLength ?? residentAsk.homeLength,
-              homeWide: ask.homeWide === "Single Wide" || ask.homeWide === "Double Wide" ? ask.homeWide : residentAsk.homeWide,
-              guests,
-              guest: guests.length ? String(Math.min(guests.length, 5)) : residentAsk.guest,
-              residentRequest: null,
-            }); }}
-            onDeny={() => { handledAsks.current.add(askKey(residentAsk)); saveLot({ ...residentAsk, residentRequest: null }); }}
-          />
-        );
-      })() : null}
       <svg className="icon-defs" width="0" height="0" aria-hidden="true">
         <defs>
           <pattern id="maintStripes" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
