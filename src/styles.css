@@ -811,11 +811,11 @@ h1 {
 
 .lot.occupied rect,
 .lot.occupied polygon {
-  fill: #eef6ec;
+  fill: #e3f4dd;
 }
 .lot.renter rect,
 .lot.renter polygon {
-  fill: #c5ddc6;
+  fill: #c3e6bb;
 }
 
 .lot.empty rect,
@@ -4660,7 +4660,7 @@ html[data-theme="dark"] body,
 .app[data-theme="dark"] .lot rect,
 .app[data-theme="dark"] .lot polygon { fill: #f4f1ea; }
 .app[data-theme="dark"] .lot.occupied rect,
-.app[data-theme="dark"] .lot.occupied polygon { fill: #eef6ec; }
+.app[data-theme="dark"] .lot.occupied polygon { fill: #e3f4dd; }
 .app[data-theme="dark"] .lot.empty rect,
 .app[data-theme="dark"] .lot.empty polygon { fill: #d5d5d5; }
 .app[data-theme="dark"] .lot.open rect,
@@ -5354,11 +5354,11 @@ html[data-theme="dark"] body,
 .swatch.lease { background: #b0cdf5; }
 .swatch.deposit { background: #f5aaaa; }
 
-.swatch.owner { background: #eef6ec; }
-.swatch.renter { background: #c5ddc6; }
+.swatch.owner { background: #e3f4dd; }
+.swatch.renter { background: #c3e6bb; }
 
 .app[data-theme="dark"] .lot.renter rect,
-.app[data-theme="dark"] .lot.renter polygon { fill: #c5ddc6; }
+.app[data-theme="dark"] .lot.renter polygon { fill: #c3e6bb; }
 .app[data-theme="dark"] .lot.lease rect,
 .app[data-theme="dark"] .lot.lease polygon { fill: #b0cdf5 !important; }
 .app[data-theme="dark"] .lot.deposit rect,
