@@ -533,6 +533,7 @@ export type Lot = {
   maintLog?: MaintJob[];
   residentRequest?: ResidentRequest | null;
   managerRequest?: { at: string; by?: string; patch: Partial<Lot> } | null;
+  managerClearedAt?: string;
   changeLog?: { at: string; by?: string; action: "approved" | "denied"; summary: string }[];
   notices?: { at: string; kind: string; note?: string }[];
   rentPaid?: string;

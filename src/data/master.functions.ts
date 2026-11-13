@@ -17,6 +17,20 @@ export type MasterBook = {
   lotId?: string;
 };
 
+function settleManagerRequest(older: Record<string, unknown>, incoming: Record<string, unknown>, role: string) {
+  const cleared = [older.managerClearedAt, incoming.managerClearedAt].filter((item) => typeof item === "string").sort().at(-1) as string | undefined;
+  let request = (role === "landlord" ? incoming.managerRequest : incoming.managerRequest ?? older.managerRequest) as { at?: string } | null | undefined;
+  if (request && cleared && request.at && request.at <= cleared) request = null;
+  if (role === "landlord" && (incoming.managerRequest === null || incoming.managerRequest === undefined)) request = null;
+  return { managerRequest: request ?? null, managerClearedAt: cleared ?? "" };
+}
+
+function mergeLot(older: Record<string, unknown>, incoming: Record<string, unknown>, role: string) {
+  const settled = settleManagerRequest(older, incoming, role);
+  if (role === "manager") return { ...older, ...settled, id: older.id ?? incoming.id };
+  return { ...older, ...incoming, ...settled, id: older.id ?? incoming.id };
+}
+
 function quietStore(store: Record<string, string> | undefined) {
   if (!store) return null;
   const copy = { ...store };
@@ -319,12 +333,12 @@ export const writeMaster = createServerFn({ method: "POST" })
             const id = String((lot as { id?: string }).id);
             if (!only.includes(id)) return lot;
             const next = incoming.get(id);
-            return next && typeof next === "object" ? { ...(lot as object), ...(next as object), id } : lot;
+            return next && typeof next === "object" ? mergeLot(lot as Record<string, unknown>, next as Record<string, unknown>, data.role ?? "") : lot;
           })
         : data.lots.map((lot) => {
             const older = previous.get(String((lot as { id?: string }).id));
             if (!older || typeof older !== "object") return lot;
-            const next = { ...(older as object), ...(lot as object) } as { noMow?: string };
+            const next = mergeLot(older as Record<string, unknown>, lot as Record<string, unknown>, data.role ?? "") as { noMow?: string };
             const thin = Object.keys(lot as object).length < 40;
             const oldMow = (older as { noMow?: string }).noMow;
             if (thin && !next.noMow && (oldMow === "Yes" || oldMow === "No")) next.noMow = oldMow;

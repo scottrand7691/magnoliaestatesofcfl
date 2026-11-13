@@ -2852,6 +2852,9 @@ function Home() {
   const lotsRef = useRef(lots);
   lotsRef.current = lots;
   const skipSync = useRef(true);
+  const commitBusy = useRef(false);
+  const commitAgain = useRef(false);
+  const heardAsk = useRef("");
 
 
   useEffect(() => {
@@ -2912,17 +2915,23 @@ function Home() {
       const lines = changedLots(lotsRef.current, remote.lots as Lot[]);
       const incomingAsk = (remote.lots as Lot[]).some((lot) => {
         const here = lotsRef.current.find((item) => item.id === lot.id);
-        return JSON.stringify(here?.managerRequest ?? null) !== JSON.stringify(lot.managerRequest ?? null);
+        const cleared = [here?.managerClearedAt, lot.managerClearedAt].filter(Boolean).sort().at(-1) || "";
+        const request = lot.managerRequest;
+        if (request?.at && cleared && request.at <= cleared) return false;
+        return JSON.stringify(here?.managerRequest ?? null) !== JSON.stringify(request ?? null);
       });
       seenRemote.current = remote.saved;
       if (!lines.length && !incomingAsk) {
         localSaved.current = remote.saved;
         return;
       }
-      if (incomingAsk && !lines.length) {
-        applyRemote(remote);
-        setQbNote("A manager sent a change to approve.");
-        void playNotice("ok");
+      if (incomingAsk) {
+        applyRemote(remote, true);
+        const stamp = (remote.lots as Lot[]).map((lot) => lot.managerRequest?.at || "").join("|");
+        if (stamp && stamp !== heardAsk.current) {
+          heardAsk.current = stamp;
+          void playNotice("ok");
+        }
         return;
       }
       setRemoteLines(lines);
@@ -2964,24 +2973,33 @@ function Home() {
     });
   }
 
-  function applyRemote(master: RegisterBook) {
+  function applyRemote(master: RegisterBook, quiet = false) {
     if (!master.lots?.length) return;
     if (master.store) restoreStore(master.store);
     const incoming = (master.lots as Lot[]).map((lot) => withEmptyMow(lot));
     const byId = new Map(incoming.map((lot) => [lot.id, lot]));
     const clashes: string[] = [];
+    const keptRequest = (local: Lot, remote: Lot) => {
+      const cleared = [local.managerClearedAt, remote.managerClearedAt].filter(Boolean).sort().at(-1) || "";
+      const request = remote.managerRequest ?? null;
+      if (request?.at && cleared && request.at <= cleared) return null;
+      if (!request && local.managerRequest?.at && cleared && local.managerRequest.at <= cleared) return null;
+      return request;
+    };
     const next = lotsRef.current.map((lot) => {
       const remote = byId.get(lot.id);
       if (!remote) return lot;
+      const managerRequest = keptRequest(lot, remote);
+      const managerClearedAt = [lot.managerClearedAt, remote.managerClearedAt].filter(Boolean).sort().at(-1) || "";
       if (dirtyRef.current && sessionChanged.has(lot.id)) {
-        const skip = new Set(["id", "history", "changeLog", "maintLog", "managerRequest", "residentRequest"]);
+        const skip = new Set(["id", "history", "changeLog", "maintLog", "managerRequest", "residentRequest", "managerClearedAt"]);
         for (const key of Object.keys(remote) as (keyof Lot)[]) {
           if (skip.has(key as string)) continue;
           if (JSON.stringify(lot[key] ?? "") !== JSON.stringify(remote[key] ?? "")) clashes.push(`Lot ${lot.lot} ${String(key)}`);
         }
-        return { ...remote, ...lot, managerRequest: remote.managerRequest ?? lot.managerRequest };
+        return { ...remote, ...lot, managerRequest, managerClearedAt };
       }
-      return { ...lot, ...remote, id: lot.id };
+      return { ...lot, ...remote, id: lot.id, managerRequest, managerClearedAt };
     });
     for (const lot of incoming) if (!next.some((item) => item.id === lot.id)) next.push(lot);
     try { localStorage.removeItem(DIRTY_KEY); } catch { /* the pulled copy replaces this device */ }
@@ -2992,7 +3010,8 @@ function Home() {
     skipSync.current = true;
     setLots(next);
     setRemoteAsk(null);
-    setRemoteLines(clashes.slice(0, 6));
+    setRemoteLines(quiet ? [] : clashes.slice(0, 6));
+    if (quiet) return;
     setHardState("loaded");
     setHardAt(new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }));
     setQbNote(clashes.length ? `Loaded. Kept your unsaved edits on ${clashes.length} field${clashes.length === 1 ? "" : "s"}.` : `Loaded the newer copy. ${next.length} lots.`);
@@ -3022,13 +3041,14 @@ function Home() {
   function saveLot(next: Lot) {
     const prevLot = lotsRef.current.find((item) => item.id === next.id);
     if (manager && prevLot) {
-      const skip = new Set(["id", "managerRequest", "residentRequest", "history", "changeLog"]);
+      const skip = new Set(["id", "managerRequest", "residentRequest", "managerClearedAt", "history", "changeLog"]);
+      const shown = { ...prevLot, ...(prevLot.managerRequest?.patch ?? {}) };
       const patch: Partial<Lot> = {};
       for (const key of Object.keys(next) as (keyof Lot)[]) {
         if (skip.has(key as string)) continue;
-        if (JSON.stringify(prevLot[key] ?? "") !== JSON.stringify(next[key] ?? "")) (patch as Record<string, unknown>)[key] = next[key];
+        if (JSON.stringify((shown as Lot)[key] ?? "") !== JSON.stringify(next[key] ?? "")) (patch as Record<string, unknown>)[key] = next[key];
       }
-      const held = { ...prevLot, managerRequest: Object.keys(patch).length ? { at: new Date().toISOString(), by: managerName || "Manager", patch } : null };
+      const held = { ...prevLot, managerRequest: Object.keys(patch).length ? { at: new Date().toISOString(), by: managerName || "Manager", patch } : prevLot.managerRequest ?? null };
       dirtyRef.current = true;
       editSeq.current += 1;
       sessionChanged.add(held.id);
@@ -3038,8 +3058,6 @@ function Home() {
         if (hydratedRef.current) rememberLots(nextLots);
         return nextLots;
       });
-      setQbNote("Sent to the landlord for approval.");
-      window.setTimeout(() => commitLots(), 400);
       return;
     }
     const parkRate = lotsRef.current.find((item) => !isOutsideLot(item) && item.status === "Occupied" && (item.lotRent ?? "").trim())?.lotRent?.trim() || "540";
@@ -3084,8 +3102,22 @@ function Home() {
 
   function commitLots() {
     if (!hydratedRef.current || !dirtyRef.current) return;
+    if (commitBusy.current) {
+      commitAgain.current = true;
+      return;
+    }
+    commitBusy.current = true;
     const seq = editSeq.current;
-    const nextLots = lotsRef.current;
+    const nextLots = lotsRef.current.map((lot) => {
+      if (!manager || !lot.managerRequest?.patch) return lot;
+      const phone = lot.managerRequest.patch.phone;
+      if (typeof phone !== "string") return lot;
+      const digits = phone.replace(/\D/g, "");
+      if (digits.length === 10 || digits.length === 0) return lot;
+      const patch = { ...lot.managerRequest.patch };
+      delete patch.phone;
+      return { ...lot, managerRequest: Object.keys(patch).length ? { ...lot.managerRequest, patch } : null };
+    });
     const sent = masterPayload(nextLots, [...sessionChanged]);
     markOwnSave(sent.saved);
     localSaved.current = sent.saved;
@@ -3095,9 +3127,17 @@ function Home() {
       if (editSeq.current !== seq) return;
       sessionChanged.clear();
       setSavedLot(selected ?? "");
+      if (manager) setQbNote("Sent to the landlord for approval.");
     }).catch(() => {
       if (editSeq.current === seq) dirtyRef.current = true;
       setQbNote("No connection. That change is still on this screen.");
+    }).finally(() => {
+      commitBusy.current = false;
+      if (commitAgain.current) {
+        commitAgain.current = false;
+        dirtyRef.current = true;
+        commitLots();
+      }
     });
   }
 
@@ -3357,15 +3397,14 @@ function Home() {
         </div>
       ) : null}
       {showMoney ? (() => {
-        const ask = lots.find((item) => item.managerRequest);
+        const ask = lots.filter((item) => item.managerRequest?.patch && Object.keys(item.managerRequest.patch).length).sort((a, b) => (b.managerRequest?.at || "").localeCompare(a.managerRequest?.at || ""))[0];
         if (!ask?.managerRequest) return null;
-        return (
-          <ManagerChangePopup
-            lot={ask}
-            onApprove={() => saveLot({ ...ask, ...ask.managerRequest!.patch, managerRequest: null })}
-            onDeny={() => saveLot({ ...ask, managerRequest: null })}
-          />
-        );
+        const clear = (approved: boolean) => {
+          const at = ask.managerRequest?.at || new Date().toISOString();
+          saveLot(approved ? { ...ask, ...ask.managerRequest!.patch, managerRequest: null, managerClearedAt: at } : { ...ask, managerRequest: null, managerClearedAt: at });
+          window.setTimeout(() => commitLots(), 0);
+        };
+        return <ManagerChangePopup lot={ask} onApprove={() => clear(true)} onDeny={() => clear(false)} />;
       })() : null}
       <svg className="icon-defs" width="0" height="0" aria-hidden="true">
         <defs>
@@ -5472,7 +5511,6 @@ function LotPanel({ lot, lots, onSave, onCommit, onOpen, onRentRoll, onAlert, fo
       >
       {current.managerRequest && manager ? <p className="resident-note">Waiting on the landlord to approve this change.</p> : null}
       {current.residentRequest && !manager && !resident ? <ResidentApproval lot={current} onSave={save} /> : null}
-      {current.managerRequest && !manager ? <ManagerApproval lot={current} onSave={save} /> : null}
       <div className="lot-head">
         <div className="head-address">
           <div className="head-top">
@@ -5507,7 +5545,7 @@ function LotPanel({ lot, lots, onSave, onCommit, onOpen, onRentRoll, onAlert, fo
         <label className="phone-field">
           <span>Phone</span>
           <span className="phone-line">
-            <input value={formatPhone(current.phone)} inputMode="tel" maxLength={12} placeholder="Phone" aria-invalid={Boolean(current.phone) && !phoneValid(current.phone)} onChange={(e) => save({ phone: formatPhone(e.target.value) })} />
+            <input value={formatPhone(current.phone)} inputMode="tel" maxLength={14} placeholder="Phone" aria-invalid={Boolean(current.phone) && !phoneValid(current.phone)} onChange={(e) => save({ phone: formatPhone(e.target.value) })} onBlur={() => onCommit?.()} />
             {phoneDigits ? <a href={`tel:${phoneDigits}`}>Call</a> : null}
             {phoneDigits ? <a href={`sms:${phoneDigits}`}>Text</a> : null}
           </span>
