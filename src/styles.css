@@ -5851,8 +5851,33 @@ html[data-theme="dark"] body,
 .home-slot.is-filled:hover { transform: translateY(-2px); box-shadow: 0 14px 28px rgb(22 32 28 / 12%); }
 .business-task:hover, .business-metric:hover { transform: translateY(-2px); border-color: color-mix(in oklab, var(--color-accent) 40%, transparent); }
 .lot { transition: filter 0.12s ease; }
-.lot:hover { filter: brightness(0.96); }
-.lot.selected { filter: none; }
+.lot:hover rect,
+.lot:hover polygon,
+.lot:hover .split-half,
+.lot.selected:hover rect,
+.lot.selected:hover polygon,
+.lot.selected:hover .split-half {
+  filter: brightness(0.72);
+}
+.lot.occupied:hover rect,
+.lot.occupied:hover polygon,
+.app[data-theme="dark"] .lot.occupied:hover rect,
+.app[data-theme="dark"] .lot.occupied:hover polygon {
+  fill: #9eb89b;
+}
+.lot.renter:hover rect,
+.lot.renter:hover polygon,
+.app[data-theme="dark"] .lot.renter:hover rect,
+.app[data-theme="dark"] .lot.renter:hover polygon {
+  fill: #86a888;
+}
+.lot.open:hover rect,
+.lot.open:hover polygon,
+.app[data-theme="dark"] .lot.open:hover rect,
+.app[data-theme="dark"] .lot.open:hover polygon {
+  fill: #c8c8c8;
+}
+.lot.selected:hover { filter: drop-shadow(0 0 2px #fff); }
 .map-drop button:hover { background: var(--color-accent-soft); }
 .w-row:hover, .w-link:hover { background: var(--color-accent-soft); border-radius: 8px; }
 @media (prefers-reduced-motion: reduce) {
