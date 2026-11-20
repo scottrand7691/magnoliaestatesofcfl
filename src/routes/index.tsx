@@ -376,17 +376,28 @@ function changedLots(current: Lot[], incoming: Lot[]) {
   return lines.slice(0, 8);
 }
 const EMPTY_LOTS: Lot[] = [];
-const LIVE_HOSTS = ["https://apple-opal-jade-beam.grok.me"];
+const LIVE_REGISTER = "https://apple-opal-jade-beam.grok.me/api/register";
+const HARD_COPY = "https://raw.githubusercontent.com/scottrand7691/mag-estates-master-app/main/magnolia-register.json";
+
+async function remoteBook(url: string): Promise<RegisterBook | null> {
+  try {
+    const res = await fetch(`${url}?v=${Date.now()}`, { cache: "no-store" });
+    if (!res.ok) return null;
+    const book = (await res.json()) as RegisterBook;
+    return book?.lots?.length ? book : null;
+  } catch {
+    return null;
+  }
+}
 
 async function officeBook(): Promise<RegisterBook | null> {
-  let server: RegisterBook | null = null;
-  try { server = (await readMaster()) as RegisterBook | null; } catch { server = null; }
-  if (server?.lots?.length) return server;
-  try {
-    const live = (await liveRegister()) as RegisterBook | null;
-    if (live?.lots?.length) return live;
-  } catch { /* the database copy is the one that counts */ }
-  return sharedBook();
+  const copies = await Promise.all([
+    readMaster().then((book) => book as RegisterBook | null).catch(() => null),
+    liveRegister().then((book) => book as RegisterBook | null).catch(() => null),
+    remoteBook(LIVE_REGISTER),
+    remoteBook(HARD_COPY),
+  ]);
+  return copies.reduce<RegisterBook | null>((best, book) => newerRegister(best, book), null);
 }
 
 async function sharedBook(): Promise<RegisterBook | null> {
@@ -2817,7 +2828,7 @@ function Home() {
       let next = local;
       let master: RegisterBook | null = null;
       try {
-        master = (await sharedBook()) ?? (await readRegister());
+        master = await officeBook();
         if (master?.lots?.length) {
           if (master.store) restoreStore(master.store);
           next = (master.lots as Lot[]).map((lot) => withEmptyMow(lot));
