@@ -96,7 +96,8 @@ export function VendorDirectory() {
   }
   function upload(id: string, key: "liability" | "license" | "workersComp", file: File) {
     const vendor = vendors.find((item) => item.id === id);
-    const doc = vendor?.[key] ?? {};
+    if (!vendor) return;
+    const doc = vendor[key] ?? {};
     const uploaded = stamp();
     const reader = new FileReader();
     reader.onload = () => {
@@ -177,9 +178,10 @@ export function VendorPortal({ vendorId }: { vendorId: string }) {
     if (!vendor) return;
     const doc = vendor[key] ?? {};
     const uploaded = stamp();
+    const name = DOC_LABEL[key];
     const reader = new FileReader();
     reader.onload = () => {
-      logAudit("Website", `Uploaded ${label} for ${vendor.name}`);
+      logAudit("Website", `Uploaded ${name} for ${vendor.name}`);
       setVendors((current) => current.map((item) => (item.id === vendor.id ? { ...item, [key]: { ...doc, uploaded, expires: expires(uploaded), fileName: file.name, file: String(reader.result ?? "") } } : item)));
     };
     reader.readAsDataURL(file);

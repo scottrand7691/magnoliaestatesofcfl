@@ -485,6 +485,10 @@ export type Lot = {
   noOwe?: string;
   lateRent: string;
   bouncedCheck?: string;
+  bouncedAmount?: string;
+  bouncedDate?: string;
+  bouncedNumber?: string;
+  bouncedUntil?: string;
   guest: string;
   guests?: Guest[];
   vehicle: string;

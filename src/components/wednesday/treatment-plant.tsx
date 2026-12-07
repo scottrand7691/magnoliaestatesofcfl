@@ -18,6 +18,10 @@ type Plant = {
   pumpReplacedHistory: Stamp[];
   generatorOn: boolean;
   generatorLast: string;
+  greaseBlowers: string;
+  gasPump: string;
+  greaseGates: string;
+  chores: Stamp[];
   pump1: boolean;
   pump2: boolean;
   clogPump: string;
@@ -40,6 +44,10 @@ const empty: Plant = {
   pumpReplacedHistory: [],
   generatorOn: false,
   generatorLast: "",
+  greaseBlowers: "",
+  gasPump: "",
+  greaseGates: "",
+  chores: [],
   pump1: true,
   pump2: true,
   clogPump: "1",
@@ -73,6 +81,7 @@ function load(): Plant {
       pumpReplacedHistory: Array.isArray(saved.pumpReplacedHistory) ? saved.pumpReplacedHistory : [],
       clogs: Array.isArray(saved.clogs) ? saved.clogs : [],
       reports: Array.isArray(saved.reports) ? saved.reports : [],
+      chores: Array.isArray(saved.chores) ? saved.chores : [],
       cameraLink,
     };
   } catch {
@@ -159,6 +168,14 @@ export function TreatmentPlant() {
 
   function patch(next: Partial<Plant>) {
     setPlant((current) => ({ ...current, ...next }));
+  }
+
+  function markChore(label: string, key: "greaseBlowers" | "gasPump" | "greaseGates") {
+    const date = plant[key] || today();
+    patch({
+      [key]: date,
+      chores: [{ id: `${Date.now()}`, date, note: label }, ...plant.chores].slice(0, 40),
+    });
   }
 
   function setPump(which: "pump1" | "pump2", on: boolean) {
@@ -371,6 +388,22 @@ export function TreatmentPlant() {
               </li>
             ))}
           </ul>
+        </section>
+        <section className="plant-tile">
+          <h3>Plant chores</h3>
+          <div className="plant-row">
+            <label>Grease blowers<input type="date" value={plant.greaseBlowers} onChange={(e) => patch({ greaseBlowers: e.target.value })} /></label>
+            <button type="button" className="business-primary" onClick={() => markChore("Grease blowers", "greaseBlowers")}>Done</button>
+          </div>
+          <div className="plant-row">
+            <label>Start gas pump<input type="date" value={plant.gasPump} onChange={(e) => patch({ gasPump: e.target.value })} /></label>
+            <button type="button" className="business-primary" onClick={() => markChore("Start gas pump", "gasPump")}>Done</button>
+          </div>
+          <div className="plant-row">
+            <label>Grease gates<input type="date" value={plant.greaseGates} onChange={(e) => patch({ greaseGates: e.target.value })} /></label>
+            <button type="button" className="business-primary" onClick={() => markChore("Grease gates", "greaseGates")}>Done</button>
+          </div>
+          <History rows={plant.chores} empty="No chores logged yet." />
         </section>
         <section className="plant-tile">
           <h3>Generator</h3>

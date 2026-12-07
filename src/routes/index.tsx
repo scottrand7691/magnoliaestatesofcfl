@@ -8,8 +8,8 @@ import { HomeBoard } from "@/components/wednesday/home";
 import { Inventory } from "@/components/wednesday/inventory";
 import { TreatmentPlant } from "@/components/wednesday/treatment-plant";
 import { VendorDirectory, VendorPortal, vendorList, vendorTodoItems } from "@/components/wednesday/vendors";
-import { buildTodo, dayStamp, depositReminder, displayName, isRenterLot, LOTS, matches, matchesFilter, moveOutLot, parseDay, petFee, rentGap, rentTotal, sheetOf, withEmptyMow, type Guest, type Lot, type LotFilter, type LotStatus, type MaintJob, type Stay } from "@/data/lots";
-import { listVersions, liveRegister, readMaster, restoreVersion, saveBills, saveBoard, saveMowings, writeMaster } from "@/data/master.functions";
+import { buildTodo, dayStamp, depositReminder, displayName, isRenterLot, LOTS, matches, matchesFilter, moveOutLot, needsWash, parseDay, petFee, rentGap, rentTotal, sheetOf, withEmptyMow, type Guest, type Lot, type LotFilter, type LotStatus, type MaintJob, type Stay } from "@/data/lots";
+import { listVersions, readMaster, restoreVersion, saveBills, saveBoard, saveMowings, writeMaster } from "@/data/master.functions";
 import { addBusinessAttachment, deleteBusinessAttachment, deleteBusinessTask, listBusinessAttachments, listBusinessHistory, listBusinessTasks, readBusinessAttachment, saveBusinessTask, type BusinessAttachment, type BusinessHistoryEntry, type BusinessTask } from "@/data/business.functions";
 
 export const Route = createFileRoute("/")({ component: Home });
@@ -381,7 +381,7 @@ const HARD_COPY = "https://raw.githubusercontent.com/scottrand7691/mag-estates-m
 
 async function remoteBook(url: string): Promise<RegisterBook | null> {
   try {
-    const res = await fetch(`${url}?v=${Date.now()}`, { cache: "no-store" });
+    const res = await fetch(`${url}?v=${Date.now()}`, { cache: "no-store", signal: AbortSignal.timeout(4000) });
     if (!res.ok) return null;
     const book = (await res.json()) as RegisterBook;
     return book?.lots?.length ? book : null;
@@ -393,9 +393,7 @@ async function remoteBook(url: string): Promise<RegisterBook | null> {
 async function officeBook(): Promise<RegisterBook | null> {
   const copies = await Promise.all([
     readMaster().then((book) => book as RegisterBook | null).catch(() => null),
-    liveRegister().then((book) => book as RegisterBook | null).catch(() => null),
     remoteBook(LIVE_REGISTER),
-    remoteBook(HARD_COPY),
   ]);
   return copies.reduce<RegisterBook | null>((best, book) => newerRegister(best, book), null);
 }
@@ -491,7 +489,7 @@ async function pushMaster(lots: Lot[], changedIds?: string[], replace = false) {
 }
 
 function queueMaster(_lots: Lot[]) {
-  window.clearTimeout(masterTimer);
+  /* the hard save is manual now */
 }
 
 function loadLots(): Lot[] {
@@ -524,41 +522,47 @@ function printOnce(win: Window, delay = 200) {
   else win.onload = () => setTimeout(go, delay);
 }
 
-function printPhoneList(items: Lot[]) {
+function printHtml(html: string) {
+  let frame = document.getElementById("magnolia-print-frame") as HTMLIFrameElement | null;
+  if (!frame) {
+    frame = document.createElement("iframe");
+    frame.id = "magnolia-print-frame";
+    frame.setAttribute("aria-hidden", "true");
+    frame.style.cssText = "position:fixed;width:0;height:0;border:0;visibility:hidden";
+    document.body.appendChild(frame);
+  }
+  const win = frame.contentWindow;
+  const doc = frame.contentDocument || win?.document;
+  if (!win || !doc) return;
+  doc.open();
+  doc.write(html);
+  doc.close();
+  printOnce(win, 250);
+}
+
+function printPhoneList(items: Lot[], columns: { key: keyof Lot; label: string }[]) {
   holdSyncUntil = Date.now() + 20000;
-  const win = window.open("", "_blank");
-  if (!win) return;
+  const cols = columns.length ? columns : EXPORT_COLUMNS.slice(0, 5);
+  const head = cols.map((col) => `<th>${escapeHtml(col.label)}</th>`).join("");
   const rows = items
-    .map(
-      (item) => `<tr>
-        <td>${escapeHtml(item.lot || "—")}</td>
-        <td>${escapeHtml(item.name || "—")}</td>
-        <td>${escapeHtml(formatPhone(item.phone) || "—")}</td>
-        <td>${escapeHtml([item.address, item.street].filter(Boolean).join(" ") || "—")}</td>
-      </tr>`,
-    )
+    .map((item) => `<tr>${cols.map((col) => `<td>${escapeHtml(col.key === "phone" ? formatPhone(item.phone) || "—" : String(item[col.key] ?? "") || "—")}</td>`).join("")}</tr>`)
     .join("");
-  win.document.open();
-  win.document.write(`<!doctype html><html><head><title>Names and phones</title><style>
-    @page { size: letter; margin: 0.5in; }
-    body { margin: 0; color: #1c1916; font: 13px/1.35 Georgia, serif; }
+  printHtml(`<!doctype html><html><head><title>Register</title><style>
+    @page { size: letter landscape; margin: 0.45in; }
+    body { margin: 0; color: #1c1916; font: 12px/1.35 Georgia, serif; }
     h1 { margin: 0 0 12px; font-size: 16px; letter-spacing: 0.08em; text-transform: uppercase; }
     table { width: 100%; border-collapse: collapse; }
     th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid #ccc; }
-    th { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+    th { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
   </style></head><body>
-    <h1>Names and phone numbers</h1>
-    <table><thead><tr><th>Lot</th><th>Name</th><th>Phone</th><th>Address</th></tr></thead><tbody>
-    ${rows || "<tr><td colspan='4'>Nothing selected.</td></tr>"}
+    <h1>Register</h1>
+    <table><thead><tr>${head}</tr></thead><tbody>
+    ${rows || `<tr><td colspan='${cols.length}'>Nothing selected.</td></tr>`}
     </tbody></table>
   </body></html>`);
-  win.document.close();
-  printOnce(win);
 }
 
 function printTodo(items: { lot: string; address: string; street: string; name: string; notes: string; text: string; date: string; done: boolean }[]) {
-  const win = window.open("", "_blank");
-  if (!win) return;
   const rows = noteBands(items)
     .map(([label, group]) => {
       const cards = group
@@ -576,8 +580,7 @@ function printTodo(items: { lot: string; address: string; street: string; name: 
       return `<h2>${escapeHtml(label)}</h2>${cards}`;
     })
     .join("");
-  win.document.open();
-  win.document.write(`<!doctype html><html><head><title>To-Do</title><style>
+  printHtml(`<!doctype html><html><head><title>To-Do</title><style>
     @page { size: letter; margin: 0.6in; }
     body { margin: 0; color: #1c1916; font: 14px/1.4 Georgia, serif; }
     h1 { margin: 0 0 8px; font-size: 16px; letter-spacing: 0.12em; text-transform: uppercase; }
@@ -591,8 +594,6 @@ function printTodo(items: { lot: string; address: string; street: string; name: 
     <h1>To-Do</h1>
     ${rows || "<p>Nothing on the list.</p>"}
   </body></html>`);
-  win.document.close();
-  printOnce(win);
 }
 
 const MAP_PRINT_CSS = `
@@ -646,21 +647,7 @@ function openMapPrint(title: string, body: string, page: "landscape" | "portrait
         ? "@page { size: landscape; margin: 0.35in; }"
         : "@page land { size: landscape; margin: 0.35in; } @page port { size: portrait; margin: 0.35in; } section.land { page: land; break-after: page; } section.port { page: port; }";
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>${pageCss}${MAP_PRINT_CSS}</style></head><body>${body}</body></html>`;
-  const win = window.open("", "_blank");
-  if (!win) {
-    const blob = new Blob([html], { type: "text/html" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "magnolia-map.html";
-    link.click();
-    URL.revokeObjectURL(url);
-    return;
-  }
-  win.document.open();
-  win.document.write(html);
-  win.document.close();
-  printOnce(win);
+  printHtml(html);
 }
 
 const printCache = new Map<string, string>();
@@ -734,8 +721,6 @@ function saveNoticeForm(kind: NoticeKind, file: NoticeForm | null) {
 
 
 function printIncreaseLetter(lot: Lot) {
-  const win = window.open("", "_blank");
-  if (!win) return;
   const current = lot.rent?.trim() || "the current rent";
   const next = lot.rentInc2026?.trim();
   const later = lot.rentInc2027?.trim();
@@ -743,8 +728,7 @@ function printIncreaseLetter(lot: Lot) {
     next ? `Starting August 1, 2026, the monthly rent will be ${next}.` : "",
     later ? `Starting August 1, 2027, the monthly rent will be ${later}.` : "",
   ].filter(Boolean).join("\n\n");
-  win.document.open();
-  win.document.write(`<!doctype html><html><head><title>Rent increase · Lot ${escapeHtml(lot.lot)}</title><style>
+  printHtml(`<!doctype html><html><head><title>Rent increase · Lot ${escapeHtml(lot.lot)}</title><style>
     @page { size: letter; margin: 0.75in; }
     body { margin: 0; color: #1c1916; font: 16px/1.45 Georgia, serif; }
     h1 { margin: 0 0 4px; font-size: 18px; letter-spacing: 0.08em; text-transform: uppercase; }
@@ -761,13 +745,9 @@ function printIncreaseLetter(lot: Lot) {
     <p>${escapeHtml(lines || "A new rent amount has not been entered yet.")}</p>
     <p>Please contact the office if you have a question.</p>
   </body></html>`);
-  win.document.close();
-  printOnce(win, 250);
 }
 
 function printNotice(lot: Lot, kind: NoticeKind = "other") {
-  const win = window.open("", "_blank");
-  if (!win) return;
   const title = NOTICE_KINDS.find((item) => item[0] === kind)?.[1] ?? "Notice";
   const stored = loadNoticeForms()[kind];
   const file = stored?.data || lot.noticeFile?.data || "";
@@ -776,8 +756,7 @@ function printNotice(lot: Lot, kind: NoticeKind = "other") {
     : file.startsWith("data:application/pdf")
       ? `<iframe src="${file}" title="Notice"></iframe>`
       : "";
-  win.document.open();
-  win.document.write(`<!doctype html><html><head><title>${escapeHtml(title)} · Lot ${escapeHtml(lot.lot)}</title><style>
+  printHtml(`<!doctype html><html><head><title>${escapeHtml(title)} · Lot ${escapeHtml(lot.lot)}</title><style>
     @page { size: letter; margin: 0.75in; }
     body { margin: 0; color: #1c1916; font: 16px/1.45 Georgia, serif; }
     h1 { margin: 0 0 4px; font-size: 18px; letter-spacing: 0.08em; text-transform: uppercase; }
@@ -795,8 +774,6 @@ function printNotice(lot: Lot, kind: NoticeKind = "other") {
     <p>${escapeHtml(lot.noticeNote?.trim() || "This notice is for the resident at the address above.")}</p>
     ${attached}
   </body></html>`);
-  win.document.close();
-  printOnce(win, 250);
 }
 
 const EXPORT_COLUMNS: { key: keyof Lot; label: string }[] = [
@@ -1638,16 +1615,6 @@ const MESSAGE_INK: Record<string, string> = {
   "#ffe628": "#6b4e00",
 };
 
-
-function needsWash(lot: { pressureWash?: string; washDate?: string }) {
-  if (lot.pressureWash === "Needs") return true;
-  const date = lot.washDate?.slice(0, 10) ?? "";
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
-  const then = new Date(`${date}T00:00:00`);
-  const due = new Date(then);
-  due.setMonth(due.getMonth() + 6);
-  return due.getTime() <= Date.now();
-}
 
 function messageStamp(note: { id: string; when?: string }) {
   const raw = note.when || (note.id.startsWith("board-") ? note.id.slice(6) : "");
@@ -2635,6 +2602,7 @@ function Home() {
     if (view === "home" || view === "meeting" || view === "todo" || view === "business" || view === "heat" || view === "register" || view === "audit" || view === "increase" || view === "alert" || view === "hoa") setView("map");
   }, [manager, view]);
   const [registerMode, setRegisterMode] = useState<"short" | "full" | "homes">("short");
+  const [printKeys, setPrintKeys] = useState<string[]>(["lot", "name", "phone", "address", "street"]);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [matchAt, setMatchAt] = useState(0);
   const [legendOn, setLegendOn] = useState(() => typeof window === "undefined" || window.matchMedia("(min-width: 901px)").matches);
@@ -2659,6 +2627,8 @@ function Home() {
   const logoRef = useRef<HTMLInputElement>(null);
   const [device, setDevice] = useState<keyof typeof DEVICE_LINKS | null>(null);
   const [deviceUrl, setDeviceUrl] = useState("");
+  const [deviceNote, setDeviceNote] = useState("");
+  const [viewer, setViewer] = useState("");
   const [alarmOn, setAlarmOn] = useState(false);
   const [mapsOpen, setMapsOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -2695,11 +2665,8 @@ function Home() {
   const [seenMaps, setSeenMaps] = useState<number[]>([1]);
   const masterReady = useRef(false);
   const mapReady = useRef(false);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => setQuery(typed), 250);
-    return () => window.clearTimeout(timer);
-  }, [typed]);
+  const financeRef = useRef(false);
+  const stepRef = useRef<(dir: -1 | 1) => void>(() => {});
 
   useEffect(() => {
     try { localStorage.setItem("magnolia-filters", JSON.stringify(filter)); } catch { /* the filter still applies this visit */ }
@@ -2717,14 +2684,20 @@ function Home() {
         undoLot();
         return;
       }
-      if (event.altKey && event.key.toLowerCase() === "j") {
+      const key = event.key.toLowerCase();
+      if (financeRef.current && event.altKey && (key === "j" || key === "k")) {
+        event.preventDefault();
+        stepRef.current(key === "j" ? 1 : -1);
+        return;
+      }
+      if (event.altKey && key === "j") {
         event.preventDefault();
         document.querySelector<HTMLInputElement>(".search")?.focus();
         return;
       }
-      if (event.altKey && event.key.toLowerCase() === "k" || event.altKey && event.key.toLowerCase() === "l") {
+      if (event.altKey && (key === "k" || key === "l")) {
         event.preventDefault();
-        const dir = event.key.toLowerCase() === "l" ? 1 : -1;
+        const dir = key === "l" ? 1 : -1;
         const matches = visibleRef.current;
         if (queryRef.current.trim() && matches.length > 1) {
           const at = ((matchAtRef.current + dir) % matches.length + matches.length) % matches.length;
@@ -2812,8 +2785,11 @@ function Home() {
     } catch {
       stored = "";
     }
+    setDeviceNote("");
     setDeviceUrl(stored);
     setDevice(kind);
+    const href = stored.trim();
+    if (href) setViewer(/^https?:\/\//i.test(href) ? href : `https://${href}`);
   }
 
   useEffect(() => {
@@ -2823,37 +2799,26 @@ function Home() {
 
   useEffect(() => {
     let cancel = false;
+    const local = loadLots();
+    setLots(local);
+    hydratedRef.current = true;
+    masterReady.current = true;
+    setHydrated(true);
     void (async () => {
-      const local = loadLots();
-      let next = local;
       let master: RegisterBook | null = null;
       try {
         master = await officeBook();
-        if (master?.lots?.length) {
-          if (master.store) restoreStore(master.store);
-          next = (master.lots as Lot[]).map((lot) => withEmptyMow(lot));
-          try { localStorage.removeItem(DIRTY_KEY); } catch { /* the shared register is the copy */ }
-          rememberLots(next, master.saved);
-        }
       } catch {
-        /* open the browser copy if the master file cannot be read */
+        master = null;
       }
-      if (cancel) return;
-      if (master?.saved) localSaved.current = master.saved;
+      if (cancel || !master?.lots?.length) return;
+      if (localSaved.current && (master.saved || "") <= localSaved.current) return;
+      if (master.store) restoreStore(master.store);
+      const next = (master.lots as Lot[]).map((lot) => withEmptyMow(lot));
+      try { localStorage.removeItem(DIRTY_KEY); } catch { /* the shared register is the copy */ }
+      rememberLots(next, master.saved);
+      localSaved.current = master.saved || localSaved.current;
       setLots(next);
-      if (localStorage.getItem(DIRTY_KEY) !== "1" && master?.saved) rememberLots(next, master.saved);
-      masterReady.current = true;
-      hydratedRef.current = true;
-      setHydrated(true);
-      try {
-        const note = localStorage.getItem("magnolia-boot-note");
-        if (note) {
-          localStorage.removeItem("magnolia-boot-note");
-          setQbNote(note);
-        }
-      } catch {
-        /* the register is already on screen */
-      }
     })();
     return () => {
       cancel = true;
@@ -3054,12 +3019,13 @@ function Home() {
     if (manager && prevLot) {
       const skip = new Set(["id", "managerRequest", "residentRequest", "managerClearedAt", "history", "changeLog"]);
       const shown = { ...prevLot, ...(prevLot.managerRequest?.patch ?? {}) };
-      const patch: Partial<Lot> = {};
+      const patch: Partial<Lot> = { ...(prevLot.managerRequest?.patch ?? {}) };
       for (const key of Object.keys(next) as (keyof Lot)[]) {
         if (skip.has(key as string)) continue;
-        if (JSON.stringify((shown as Lot)[key] ?? "") !== JSON.stringify(next[key] ?? "")) (patch as Record<string, unknown>)[key] = next[key];
+        if (JSON.stringify(prevLot[key] ?? "") === JSON.stringify(next[key] ?? "")) delete (patch as Record<string, unknown>)[key as string];
+        else if (JSON.stringify((shown as Lot)[key] ?? "") !== JSON.stringify(next[key] ?? "")) (patch as Record<string, unknown>)[key] = next[key];
       }
-      const held = { ...prevLot, managerRequest: Object.keys(patch).length ? { at: new Date().toISOString(), by: managerName || "Manager", patch } : prevLot.managerRequest ?? null };
+      const held = { ...prevLot, managerRequest: Object.keys(patch).length ? { at: prevLot.managerRequest?.at || new Date().toISOString(), by: managerName || "Manager", patch } : null };
       dirtyRef.current = true;
       editSeq.current += 1;
       sessionChanged.add(held.id);
@@ -3152,10 +3118,11 @@ function Home() {
     });
   }
 
+  const shownLots = useMemo(() => (manager ? lots.map((lot) => (lot.managerRequest?.patch ? { ...lot, ...lot.managerRequest.patch, id: lot.id } : lot)) : lots), [lots, manager]);
   const sheetCache = useRef<Record<number, Lot[]>>({ 1: [], 2: [], 3: [] });
   const sheetLots = useMemo(() => {
     const next: Record<number, Lot[]> = { 1: [], 2: [], 3: [] };
-    for (const item of lots) {
+    for (const item of shownLots) {
       const id = sheetOf(item.id);
       if (id) next[id].push(item);
     }
@@ -3165,7 +3132,7 @@ function Home() {
     }
     sheetCache.current = next;
     return next;
-  }, [lots]);
+  }, [shownLots]);
 
   const visible = useMemo(() => {
     return lots.filter((lot) => (filter.length === 0 || filter.some((item) => matchesFilter(lot, item))) && matches(lot, query));
@@ -3245,6 +3212,9 @@ function Home() {
     choose(id);
     setView("map");
     setMain(true);
+    window.requestAnimationFrame(() => {
+      document.querySelector(".panel")?.scrollIntoView({ block: "nearest" });
+    });
   }
 
   useEffect(() => {
@@ -3266,15 +3236,9 @@ function Home() {
     setMapsOpen(false);
   }, [vendorId]);
 
-  function openLot(id: string) {
-    choose(id);
-    setView("map");
-    setMain(true);
-  }
-
   function stepLot(dir: -1 | 1) {
     const ordered = [...lots].sort((a, b) => Number(a.lot) - Number(b.lot) || a.lot.localeCompare(b.lot));
-    const sequence = main || walkAll ? ordered : ordered.filter((item) => sheetOf(item.id) === sheet);
+    const sequence = financeView || main || walkAll ? ordered : ordered.filter((item) => sheetOf(item.id) === sheet);
     if (!sequence.length) return;
     const index = sequence.findIndex((item) => item.id === selected);
     const nextIndex = index < 0 ? (dir > 0 ? 0 : sequence.length - 1) : (index + dir + sequence.length) % sequence.length;
@@ -3287,6 +3251,8 @@ function Home() {
       node?.scrollIntoView({ block: "center", inline: "center", behavior: "smooth" });
     });
   }
+  stepRef.current = stepLot;
+  financeRef.current = financeView;
 
   function showMatch(index: number) {
     if (visible.length === 0) return;
@@ -3325,7 +3291,7 @@ function Home() {
       ]],
     ] as const
   );
-  const filterNames = filterGroups.flatMap(([, items]) => items);
+  const filterNames = filterGroups.flatMap(([, items]) => items) as readonly (readonly [string, string])[];
   const filterLabel = filter.length === 0 ? "" : filter.length === 1 ? filterNames.find(([id]) => id === filter[0])?.[1] ?? "" : `${filter.length} on`;
   const narrowed = query.trim() !== "" || filter.length > 0;
 
@@ -3434,14 +3400,21 @@ function Home() {
           className="camera-panel"
           onSubmit={(e) => {
             e.preventDefault();
-            const url = deviceUrl.trim();
+            const raw = deviceUrl.trim();
+            if (!raw) {
+              setDeviceNote("Paste a link first.");
+              return;
+            }
+            const href = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
             const key = DEVICE_LINKS[device].key;
             try {
-              localStorage.setItem(key, url);
+              localStorage.setItem(key, raw);
             } catch {
               /* the link still opens this time */
             }
-            if (url) window.open(url, "_blank", "noopener,noreferrer");
+            setDeviceNote("");
+            setViewer(href);
+            window.open(href, "_blank", "noopener,noreferrer");
           }}
         >
           <h2>{DEVICE_LINKS[device].title}</h2>
@@ -3497,11 +3470,18 @@ function Home() {
             <button className="filter" type="submit">
               Open
             </button>
-            <button className="filter" type="button" onClick={() => setDevice(null)}>
+            <button className="filter" type="button" onClick={() => { setDevice(null); setViewer(""); }}>
               Close
             </button>
           </div>
+          {deviceNote ? <p className="quiet">{deviceNote}</p> : null}
         </form>
+      ) : null}
+      {viewer ? (
+        <div className="plant-cam-large" role="dialog" aria-label="Camera">
+          <button type="button" onClick={() => setViewer("")}>Close</button>
+          <iframe title="Camera" src={viewer} />
+        </div>
       ) : null}
       <header className="top">
         <div className="top-tools">
@@ -3511,7 +3491,7 @@ function Home() {
             value={typed}
             placeholder="Lot, name, or address"
             aria-label="Search lots"
-            onChange={(e) => setTyped(e.target.value)}
+            onChange={(e) => { setTyped(e.target.value); setQuery(e.target.value); }}
           />
           )}
           <h1 className="brand-mark">
@@ -3803,9 +3783,21 @@ function Home() {
                 Homes
               </button>
             </div>
-            <button className="filter" type="button" onClick={() => printPhoneList(lots.filter((lot) => (picked.size ? picked.has(lot.id) : Boolean(lot.name.trim() || lot.phone.trim()))))}>
+            <button className="filter" type="button" onClick={() => printPhoneList(lots.filter((lot) => (picked.size ? picked.has(lot.id) : Boolean(lot.name.trim() || lot.phone.trim()))), EXPORT_COLUMNS.filter((col) => printKeys.includes(col.key)))}>
               {picked.size ? `Print ${picked.size}` : "Print"}
             </button>
+            <div className="print-cols" aria-label="Print columns">
+              {EXPORT_COLUMNS.map((col) => (
+                <label key={col.key}>
+                  <input
+                    type="checkbox"
+                    checked={printKeys.includes(col.key)}
+                    onChange={() => setPrintKeys((current) => current.includes(col.key) ? current.filter((key) => key !== col.key) : [...current, col.key])}
+                  />
+                  {col.label}
+                </label>
+              ))}
+            </div>
             <div className="map-slot">
               <button className="filter" type="button" aria-expanded={dataOpen} onClick={() => setDataOpen((open) => !open)}>
                 Data ▾
@@ -3949,6 +3941,7 @@ function Home() {
             <CameraBoard />
           ) : view === "handyman" ? (
             <div className="maint-page">
+              <MaintTodo lots={lots} onOpen={openLot} />
               <div className="seg maint-tabs">
                 <button className="filter" type="button" aria-pressed={maintTab === "work"} onClick={() => setMaintTab("work")}>
                   Work orders
@@ -4070,7 +4063,7 @@ function Home() {
               </div>
               <div className="map-stage">
                 <div className="map-scaler">
-                  <PlatMap sheet={sheet} query={residentId || vendorId ? "" : query} filter={residentId || vendorId ? [] : filter} selected={vendorId ? null : selected} lots={lots} heat={financePaint} symbols={residentId || vendorId ? false : symbols} hideNames={false} onlyNameId={residentId ?? ""} plain={Boolean(vendorId)} stickyIds={stickyIds} onSelect={vendorId ? () => {} : choose} onCamera={residentId || vendorId ? undefined : () => openDevice("office")} onPlantCamera={residentId || vendorId ? undefined : () => openDevice("plant")} onAlarm={residentId || vendorId ? undefined : () => openDevice("alarm")} alarmOn={alarmOn} />
+                  <PlatMap sheet={sheet} query={residentId || vendorId ? "" : query} filter={residentId || vendorId ? [] : filter} selected={vendorId ? null : selected} lots={shownLots} heat={financePaint} symbols={residentId || vendorId ? false : symbols} hideNames={false} onlyNameId={residentId ?? ""} plain={Boolean(vendorId)} stickyIds={stickyIds} onSelect={vendorId ? () => {} : choose} onCamera={residentId || vendorId ? undefined : () => openDevice("office")} onPlantCamera={residentId || vendorId ? undefined : () => openDevice("plant")} onAlarm={residentId || vendorId ? undefined : () => openDevice("alarm")} alarmOn={alarmOn} />
                 </div>
               </div>
               <button
@@ -4114,7 +4107,7 @@ function Home() {
           ) : null}
           {view === "map" && hardAt ? <span className="save-stamp">Saved {hardAt}</span> : null}
         </section>
-        {vendorId || view === "meeting" || view === "business" || view === "home" || view === "plant" || view === "cameras" || view === "handyman" || view === "vendors" || view === "audit" || view === "resident" ? null : (
+        {vendorId || view === "meeting" || view === "business" || view === "home" || view === "plant" || view === "cameras" || view === "handyman" || view === "vendors" || view === "audit" ? null : (
         <LotGuard key={selected ?? "none"}>
         <LotPanel
           lot={residentId ? lots.find((item) => item.id === residentId) ?? null : lot}
@@ -5055,29 +5048,61 @@ function CameraBoard() {
   );
 }
 
-type ManagerTask = { id: string; text: string; done: boolean; lotId?: string };
+type ManagerTask = { id: string; text: string; done: boolean; lotId?: string; mark?: string };
 const MANAGER_TODO_KEY = "magnolia-manager-todos";
+const MAINT_TODO_KEY = "magnolia-maint-todos";
 
-function loadManagerTodos(): ManagerTask[] {
+function loadNamedTodos(key: string): ManagerTask[] {
   try {
-    const raw = JSON.parse(localStorage.getItem(MANAGER_TODO_KEY) ?? "[]") as ManagerTask[];
+    const raw = JSON.parse(localStorage.getItem(key) ?? "[]") as ManagerTask[];
     return Array.isArray(raw) ? raw.filter((item) => item && typeof item.text === "string") : [];
   } catch {
     return [];
   }
 }
 
+function saveNamedTodos(key: string, items: ManagerTask[]) {
+  try { localStorage.setItem(key, JSON.stringify(items)); } catch { /* the list stays on screen */ }
+  window.dispatchEvent(new Event(key));
+}
+
+function loadManagerTodos(): ManagerTask[] {
+  return loadNamedTodos(MANAGER_TODO_KEY);
+}
+
 function saveManagerTodos(items: ManagerTask[]) {
-  try { localStorage.setItem(MANAGER_TODO_KEY, JSON.stringify(items)); } catch { /* the list stays on screen */ }
+  saveNamedTodos(MANAGER_TODO_KEY, items);
+}
+
+function loadMaintTodos(): ManagerTask[] {
+  return loadNamedTodos(MAINT_TODO_KEY);
+}
+
+function saveMaintTodos(items: ManagerTask[]) {
+  saveNamedTodos(MAINT_TODO_KEY, items);
+}
+
+function pushNamedTodo(key: string, text: string, lotId?: string, mark?: string) {
+  const body = text.trim();
+  if (!body) return;
+  const rows = loadNamedTodos(key);
+  if (rows.some((row) => row.text === body && (row.lotId ?? "") === (lotId ?? ""))) return;
+  saveNamedTodos(key, [{ id: crypto.randomUUID(), text: body, done: false, lotId, mark }, ...rows]);
 }
 
 function ManagerTodo({ lots, onOpen }: { lots: Lot[]; onOpen: (id: string) => void }) {
   const [items, setItems] = useState<ManagerTask[]>(() => loadManagerTodos());
   const [text, setText] = useState("");
   const [lotId, setLotId] = useState("");
+  const [addingMaint, setAddingMaint] = useState(false);
+  const [sentMaint, setSentMaint] = useState<Set<string>>(() => new Set(loadMaintTodos().map((item) => item.mark || item.id)));
   useEffect(() => {
     saveManagerTodos(items);
   }, [items]);
+  function sendMaint(item: ManagerTask) {
+    pushNamedTodo(MAINT_TODO_KEY, item.text, item.lotId, item.id);
+    setSentMaint((current) => new Set(current).add(item.id));
+  }
   const today = new Date();
   const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
   const notes = lots.filter((lot) => noteIsToday(lot.issues ?? ""));
@@ -5114,6 +5139,9 @@ function ManagerTodo({ lots, onOpen }: { lots: Lot[]; onOpen: (id: string) => vo
         <div>
           <h2>To-do</h2>
         </div>
+        <button className="print-map" type="button" aria-pressed={addingMaint} onClick={() => setAddingMaint((on) => !on)}>
+          Add to maintenance To-Do
+        </button>
       </header>
       <form className="plant-row" onSubmit={(event) => {
         event.preventDefault();
@@ -5141,6 +5169,11 @@ function ManagerTodo({ lots, onOpen }: { lots: Lot[]; onOpen: (id: string) => vo
                   <input type="checkbox" checked={item.done} onChange={() => setItems((current) => current.map((row) => row.id === item.id ? { ...row, done: !row.done } : row))} />
                   <button type="button" disabled={!item.lotId} onClick={() => item.lotId && onOpen(item.lotId)} style={item.done ? { textDecoration: "line-through" } : undefined}>{item.text}{home ? ` · Lot ${home.lot}` : ""}</button>
                 </label>
+                {addingMaint ? (
+                  <button type="button" className="todo-add" disabled={sentMaint.has(item.id)} onClick={() => sendMaint(item)} aria-label="Add to maintenance to-do">
+                    {sentMaint.has(item.id) ? "✓" : "+"}
+                  </button>
+                ) : null}
                 <button type="button" className="business-delete" onClick={() => setItems((current) => current.filter((row) => row.id !== item.id))}>Remove</button>
               </li>
             );
@@ -5148,6 +5181,69 @@ function ManagerTodo({ lots, onOpen }: { lots: Lot[]; onOpen: (id: string) => vo
         </ul>
       ) : null}
     </div>
+  );
+}
+
+function MaintTodo({ lots, onOpen }: { lots: Lot[]; onOpen: (id: string) => void }) {
+  const [items, setItems] = useState<ManagerTask[]>(() => loadMaintTodos());
+  const [text, setText] = useState("");
+  const [lotId, setLotId] = useState("");
+  useEffect(() => {
+    const refresh = () => setItems(loadMaintTodos());
+    window.addEventListener(MAINT_TODO_KEY, refresh);
+    window.addEventListener("storage", refresh);
+    return () => {
+      window.removeEventListener(MAINT_TODO_KEY, refresh);
+      window.removeEventListener("storage", refresh);
+    };
+  }, []);
+  function write(next: ManagerTask[]) {
+    setItems(next);
+    saveMaintTodos(next);
+  }
+  const choices = [...lots].filter((lot) => lot.lot.trim()).sort((a, b) => Number(a.lot) - Number(b.lot) || a.lot.localeCompare(b.lot));
+  const open = items.filter((item) => !item.done);
+  return (
+    <section className="maint-todo">
+      <header className="home-head">
+        <div>
+          <p className="eyebrow">MAINTENANCE</p>
+          <h2>To-do{open.length ? ` ${open.length}` : ""}</h2>
+        </div>
+      </header>
+      <form className="plant-row" onSubmit={(event) => {
+        event.preventDefault();
+        const next = text.trim();
+        if (!next) return;
+        write([{ id: crypto.randomUUID(), text: next, done: false, lotId }, ...items]);
+        setText("");
+      }}>
+        <label>Add<input value={text} onChange={(e) => setText(e.target.value)} /></label>
+        <label>Lot
+          <select className="mow-select" value={lotId} onChange={(e) => setLotId(e.target.value)}>
+            <option value="">No lot</option>
+            {choices.map((lot) => <option key={lot.id} value={lot.id}>{lot.lot} {displayName(lot)}</option>)}
+          </select>
+        </label>
+        <button className="business-primary" type="submit">Add</button>
+      </form>
+      {items.length ? (
+        <ul className="resident-links">
+          {items.map((item) => {
+            const home = lots.find((lot) => lot.id === item.lotId);
+            return (
+              <li key={item.id} className="resident-link">
+                <label className="stock-check">
+                  <input type="checkbox" checked={item.done} onChange={() => write(items.map((row) => row.id === item.id ? { ...row, done: !row.done } : row))} />
+                  <button type="button" disabled={!item.lotId} onClick={() => item.lotId && onOpen(item.lotId)} style={item.done ? { textDecoration: "line-through" } : undefined}>{item.text}{home ? ` · Lot ${home.lot}` : ""}</button>
+                </label>
+                <button type="button" className="business-delete" onClick={() => write(items.filter((row) => row.id !== item.id))}>Remove</button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : <p className="quiet">Nothing sent to maintenance yet.</p>}
+    </section>
   );
 }
 
@@ -5437,12 +5533,17 @@ function ResidentApproval({ lot, onSave }: { lot: Lot; onSave: (next: Partial<Lo
   );
 }
 
-function LotPanel({ lot, lots, onSave, onCommit, onOpen, onRentRoll, onAlert, focusTab, resident = false, manager = false, savedLot = "" }: { lot: Lot | null; lots: Lot[]; onSave: (next: Lot) => void; onCommit?: () => void; onOpen: (id: string) => void; onRentRoll: () => void; onAlert: () => void; focusTab?: "personal" | "home" | "rent" | "maintenance" | "notes" | "empty" | "mow"; resident?: boolean; manager?: boolean; savedLot?: string }) {
+function LotPanel({ lot, lots, onSave, onCommit, onOpen, onRentRoll, onAlert, focusTab, resident = false, manager = false, savedLot = "" }: { lot: Lot | null; lots: Lot[]; onSave: (next: Lot) => void; onCommit?: () => void; onOpen: (id: string) => void; onRentRoll?: () => void; onAlert?: () => void; focusTab?: "personal" | "home" | "rent" | "maintenance" | "notes" | "empty" | "mow"; resident?: boolean; manager?: boolean; savedLot?: string }) {
   const [tab, setTab] = useState<"personal" | "home" | "rent" | "maintenance" | "notes" | "empty">("personal");
   const [copied, setCopied] = useState(false);
+  const [phoneDraft, setPhoneDraft] = useState("");
   const panelRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef(0);
   const seenLot = useRef(lot?.id);
+
+  useEffect(() => {
+    setPhoneDraft(formatPhone(lot?.phone));
+  }, [lot?.id, lot?.phone]);
 
   useEffect(() => {
     if (focusTab === "mow") setTab("maintenance");
@@ -5556,7 +5657,19 @@ function LotPanel({ lot, lots, onSave, onCommit, onOpen, onRentRoll, onAlert, fo
         <label className="phone-field">
           <span>Phone</span>
           <span className="phone-line">
-            <input value={formatPhone(current.phone)} inputMode="tel" maxLength={14} placeholder="Phone" aria-invalid={Boolean(current.phone) && !phoneValid(current.phone)} onChange={(e) => save({ phone: formatPhone(e.target.value) })} onBlur={() => onCommit?.()} />
+            <input
+              value={phoneDraft}
+              inputMode="tel"
+              maxLength={14}
+              placeholder="Phone"
+              aria-invalid={Boolean(phoneDraft) && !phoneValid(phoneDraft)}
+              onChange={(e) => setPhoneDraft(formatPhone(e.target.value))}
+              onBlur={() => {
+                const next = formatPhone(phoneDraft);
+                if (phoneValid(next) && next !== formatPhone(current.phone)) save({ phone: next });
+                else setPhoneDraft(formatPhone(current.phone));
+              }}
+            />
             {phoneDigits ? <a href={`tel:${phoneDigits}`}>Call</a> : null}
             {phoneDigits ? <a href={`sms:${phoneDigits}`}>Text</a> : null}
           </span>
@@ -5757,9 +5870,11 @@ function LotPanel({ lot, lots, onSave, onCommit, onOpen, onRentRoll, onAlert, fo
             </div>
           ) : null}
           <LotExtras values={current} part="notice" onChange={save} />
-          <button className="filter" type="button" onClick={onAlert}>
-            Emergency broadcast
-          </button>
+          {onAlert ? (
+            <button className="filter" type="button" onClick={onAlert}>
+              Emergency broadcast
+            </button>
+          ) : null}
           {lot.notices?.length ? (
             <div className="late-fee">
               <p className="pet-title">Notices</p>
@@ -6111,8 +6226,6 @@ function Fold({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function printMow(lots: Lot[]) {
-  const win = window.open("", "_blank");
-  if (!win) return;
   const rows = lots
     .filter((lot) => lot.noMow === "Yes")
     .map((lot) => ({ street: lot.street, lot: lot.lot, address: [lot.address, lot.street].filter(Boolean).join(" "), name: displayName(lot) }));
@@ -6124,8 +6237,7 @@ function printMow(lots: Lot[]) {
       return `<h2>${escapeHtml(street)}</h2><table><thead><tr><th>Lot</th><th>Address</th><th>Name</th></tr></thead><tbody>${lines}</tbody></table>`;
     })
     .join("");
-  win.document.open();
-  win.document.write(`<!doctype html><html><head><title>Mow list</title><style>
+  printHtml(`<!doctype html><html><head><title>Mow list</title><style>
     @page { size: letter; margin: 0.6in; }
     body { margin: 0; color: #1c1916; font: 14px/1.4 Georgia, serif; }
     h1, h2 { letter-spacing: 0.08em; text-transform: uppercase; }
@@ -6134,8 +6246,6 @@ function printMow(lots: Lot[]) {
     table { width: 100%; border-collapse: collapse; }
     th, td { text-align: left; padding: 4px 8px 4px 0; border-bottom: 1px solid #ddd; }
   </style></head><body><h1>Mow list</h1>${body || "<p>No lots are set to Yes.</p>"}</body></html>`);
-  win.document.close();
-  printOnce(win);
 }
 
 const MOW_ROUNDS_KEY = "magnolia-mow-rounds";
@@ -6420,7 +6530,10 @@ function TodoBoard({ lots, onOpen, onSave, onManager }: { lots: Lot[]; onOpen: (
   const [done, setDone] = useState<Set<string>>(() => new Set());
   const [rank, setRank] = useState<Record<string, number>>({});
   const [adding, setAdding] = useState(false);
-  const [sent, setSent] = useState<Set<string>>(() => new Set(loadManagerTodos().map((item) => item.lotId || item.text)));
+  const [addingMaint, setAddingMaint] = useState(false);
+  const [list, setList] = useState<"open" | "done">("open");
+  const [sent, setSent] = useState<Set<string>>(() => new Set(loadManagerTodos().map((item) => item.mark || item.lotId || item.text)));
+  const [sentMaint, setSentMaint] = useState<Set<string>>(() => new Set(loadMaintTodos().map((item) => item.mark || item.lotId || item.text)));
   useEffect(() => {
     try {
       const raw = localStorage.getItem(TODO_DONE_KEY);
@@ -6484,27 +6597,31 @@ function TodoBoard({ lots, onOpen, onSave, onManager }: { lots: Lot[]; onOpen: (
   function sendManager(text: string, lotId?: string, mark?: string) {
     const body = text.trim();
     if (!body) return;
-    const rows = loadManagerTodos();
-    if (rows.some((row) => row.text === body && (row.lotId ?? "") === (lotId ?? ""))) {
-      setSent((current) => new Set(current).add(mark || lotId || body));
-      return;
-    }
-    saveManagerTodos([{ id: crypto.randomUUID(), text: body, done: false, lotId }, ...rows]);
+    pushNamedTodo(MANAGER_TODO_KEY, body, lotId, mark);
     setSent((current) => new Set(current).add(mark || lotId || body));
+  }
+  function sendMaint(text: string, lotId?: string, mark?: string) {
+    const body = text.trim();
+    if (!body) return;
+    pushNamedTodo(MAINT_TODO_KEY, body, lotId, mark);
+    setSentMaint((current) => new Set(current).add(mark || lotId || body));
   }
   return (
     <div className="todo">
       <div className="todo-head">
         <div className="seg">
-          <button className="filter" type="button" aria-pressed>
+          <button className="filter" type="button" aria-pressed={list === "open"} onClick={() => setList("open")}>
             Open{openItems.length ? ` ${openItems.length}` : ""}
           </button>
-          <button className="filter" type="button" aria-pressed={false} onClick={() => document.getElementById("todo-completed")?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+          <button className="filter" type="button" aria-pressed={list === "done"} onClick={() => setList("done")}>
             Done{doneItems.length ? ` ${doneItems.length}` : ""}
           </button>
         </div>
         <button className="print-map" type="button" aria-pressed={adding} onClick={() => setAdding((on) => !on)}>
           Add to manager To-Do
+        </button>
+        <button className="print-map" type="button" aria-pressed={addingMaint} onClick={() => setAddingMaint((on) => !on)}>
+          Add to maintenance To-Do
         </button>
         <button className="print-map" type="button" onClick={() => printTodo([...shown, ...doneItems].map((item) => ({ ...item, done: done.has(item.id) })))}>
           Print
@@ -6549,25 +6666,24 @@ function TodoBoard({ lots, onOpen, onSave, onManager }: { lots: Lot[]; onOpen: (
       {shown.length === 0 && doneItems.length === 0 ? null : (
         <div className="todo-split">
           <div>
-            {noteBands(shown).map(([label, group]) => (
-              <section key={label}>
-                <h3>{label}</h3>
-                <TodoList items={group} done={done} onToggle={toggle} onShift={(id, dir) => shift(id, dir, group)} onOpen={onOpen} empty="" stickies={stickies} adding={adding} sent={sent} onAdd={(item) => sendManager([item.lot ? `Lot ${item.lot}` : "", item.name, item.text || item.notes].filter(Boolean).join(" · "), lots.some((lot) => lot.id === item.id) ? item.id : undefined, item.id)} />
-              </section>
-            ))}
-            {doneItems.length ? (
+            {list === "done" ? (
               <section id="todo-completed" className="todo-completed">
                 <h3>Completed</h3>
-                <TodoList items={doneItems} done={done} onToggle={toggle} onShift={(id, dir) => shift(id, dir, doneItems)} onOpen={onOpen} empty="" stickies={stickies} adding={adding} sent={sent} onAdd={(item) => sendManager([item.lot ? `Lot ${item.lot}` : "", item.name, item.text || item.notes].filter(Boolean).join(" · "), lots.some((lot) => lot.id === item.id) ? item.id : undefined, item.id)} />
+                <TodoList items={doneItems} done={done} onToggle={toggle} onShift={(id, dir) => shift(id, dir, doneItems)} onOpen={onOpen} empty="Nothing completed." stickies={stickies} adding={adding} sent={sent} onAdd={(item) => sendManager([item.lot ? `Lot ${item.lot}` : "", item.name, item.text || item.notes].filter(Boolean).join(" · "), lots.some((lot) => lot.id === item.id) ? item.id : undefined, item.id)} addingMaint={addingMaint} sentMaint={sentMaint} onAddMaint={(item) => sendMaint([item.lot ? `Lot ${item.lot}` : "", item.name, item.text || item.notes].filter(Boolean).join(" · "), lots.some((lot) => lot.id === item.id) ? item.id : undefined, item.id)} />
               </section>
-            ) : null}
+            ) : shown.length ? noteBands(shown).map(([label, group]) => (
+              <section key={label}>
+                <h3>{label}</h3>
+                <TodoList items={group} done={done} onToggle={toggle} onShift={(id, dir) => shift(id, dir, group)} onOpen={onOpen} empty="" stickies={stickies} adding={adding} sent={sent} onAdd={(item) => sendManager([item.lot ? `Lot ${item.lot}` : "", item.name, item.text || item.notes].filter(Boolean).join(" · "), lots.some((lot) => lot.id === item.id) ? item.id : undefined, item.id)} addingMaint={addingMaint} sentMaint={sentMaint} onAddMaint={(item) => sendMaint([item.lot ? `Lot ${item.lot}` : "", item.name, item.text || item.notes].filter(Boolean).join(" · "), lots.some((lot) => lot.id === item.id) ? item.id : undefined, item.id)} />
+              </section>
+            )) : <p className="todo-empty">Nothing open.</p>}
           </div>
           <aside className="todo-side">
-            <TodoSide title="Rent not paid" lots={lots.filter((lot) => Boolean(lot.lateRent?.trim()) || lot.status === "Eviction")} onOpen={onOpen} adding={adding} sent={sent} onAdd={(lot) => sendManager(`Rent not paid · Lot ${lot.lot} · ${[lot.address, lot.street].filter(Boolean).join(" ")} · ${displayName(lot) || "—"}`, lot.id, `side-${lot.id}-Rent not paid`)} />
-            <TodoSide title="Violations To Post" lots={lots.filter((lot) => Boolean(lot.violations?.trim() || lot.notices?.length))} onOpen={onOpen} adding={adding} sent={sent} onAdd={(lot) => sendManager(`Violations to post · Lot ${lot.lot} · ${[lot.address, lot.street].filter(Boolean).join(" ")} · ${displayName(lot) || "—"}`, lot.id, `side-${lot.id}-Violations To Post`)} />
-            <TodoSide title="Pressure wash needed" lots={lots.filter((lot) => needsWash(lot))} onOpen={onOpen} adding={adding} sent={sent} onAdd={(lot) => sendManager(`Pressure wash · Lot ${lot.lot} · ${[lot.address, lot.street].filter(Boolean).join(" ")} · ${displayName(lot) || "—"}`, lot.id, `side-${lot.id}-Pressure wash needed`)} />
-            <TodoSide title="Keys needed" lots={lots.filter((lot) => lot.status !== "Open" && lot.key !== "Yes")} onOpen={onOpen} adding={adding} sent={sent} onAdd={(lot) => sendManager(`Keys needed · Lot ${lot.lot} · ${[lot.address, lot.street].filter(Boolean).join(" ")} · ${displayName(lot) || "—"}`, lot.id, `side-${lot.id}-Keys needed`)} />
-            <TodoSide title="Other" lots={lots.filter((lot) => (lot.status === "Occupied" || lot.status === "Eviction") && (lot.phone ?? "").replace(/\D/g, "").length < 10)} onOpen={onOpen} adding={adding} sent={sent} onAdd={(lot) => sendManager(`Missing phone · Lot ${lot.lot} · ${[lot.address, lot.street].filter(Boolean).join(" ")} · ${displayName(lot) || "—"}`, lot.id, `side-${lot.id}-Other`)} />
+            <TodoSide title="Rent not paid" lots={lots.filter((lot) => Boolean(lot.lateRent?.trim()) || lot.status === "Eviction")} onOpen={onOpen} adding={adding} sent={sent} onAdd={(lot) => sendManager(`Rent not paid · Lot ${lot.lot} · ${[lot.address, lot.street].filter(Boolean).join(" ")} · ${displayName(lot) || "—"}`, lot.id, `side-${lot.id}-Rent not paid`)} addingMaint={addingMaint} sentMaint={sentMaint} onAddMaint={(lot) => sendMaint(`Rent not paid · Lot ${lot.lot} · ${[lot.address, lot.street].filter(Boolean).join(" ")} · ${displayName(lot) || "—"}`, lot.id, `side-${lot.id}-Rent not paid`)} />
+            <TodoSide title="Violations To Post" lots={lots.filter((lot) => Boolean(lot.violations?.trim() || lot.notices?.length))} onOpen={onOpen} adding={adding} sent={sent} onAdd={(lot) => sendManager(`Violations to post · Lot ${lot.lot} · ${[lot.address, lot.street].filter(Boolean).join(" ")} · ${displayName(lot) || "—"}`, lot.id, `side-${lot.id}-Violations To Post`)} addingMaint={addingMaint} sentMaint={sentMaint} onAddMaint={(lot) => sendMaint(`Violations to post · Lot ${lot.lot} · ${[lot.address, lot.street].filter(Boolean).join(" ")} · ${displayName(lot) || "—"}`, lot.id, `side-${lot.id}-Violations To Post`)} />
+            <TodoSide title="Pressure wash needed" lots={lots.filter((lot) => needsWash(lot))} onOpen={onOpen} adding={adding} sent={sent} onAdd={(lot) => sendManager(`Pressure wash · Lot ${lot.lot} · ${[lot.address, lot.street].filter(Boolean).join(" ")} · ${displayName(lot) || "—"}`, lot.id, `side-${lot.id}-Pressure wash needed`)} addingMaint={addingMaint} sentMaint={sentMaint} onAddMaint={(lot) => sendMaint(`Pressure wash · Lot ${lot.lot} · ${[lot.address, lot.street].filter(Boolean).join(" ")} · ${displayName(lot) || "—"}`, lot.id, `side-${lot.id}-Pressure wash needed`)} />
+            <TodoSide title="Keys needed" lots={lots.filter((lot) => lot.status !== "Open" && lot.key !== "Yes")} onOpen={onOpen} adding={adding} sent={sent} onAdd={(lot) => sendManager(`Keys needed · Lot ${lot.lot} · ${[lot.address, lot.street].filter(Boolean).join(" ")} · ${displayName(lot) || "—"}`, lot.id, `side-${lot.id}-Keys needed`)} addingMaint={addingMaint} sentMaint={sentMaint} onAddMaint={(lot) => sendMaint(`Keys needed · Lot ${lot.lot} · ${[lot.address, lot.street].filter(Boolean).join(" ")} · ${displayName(lot) || "—"}`, lot.id, `side-${lot.id}-Keys needed`)} />
+            <TodoSide title="Other" lots={lots.filter((lot) => (lot.status === "Occupied" || lot.status === "Eviction") && (lot.phone ?? "").replace(/\D/g, "").length < 10)} onOpen={onOpen} adding={adding} sent={sent} onAdd={(lot) => sendManager(`Missing phone · Lot ${lot.lot} · ${[lot.address, lot.street].filter(Boolean).join(" ")} · ${displayName(lot) || "—"}`, lot.id, `side-${lot.id}-Other`)} addingMaint={addingMaint} sentMaint={sentMaint} onAddMaint={(lot) => sendMaint(`Missing phone · Lot ${lot.lot} · ${[lot.address, lot.street].filter(Boolean).join(" ")} · ${displayName(lot) || "—"}`, lot.id, `side-${lot.id}-Other`)} />
           </aside>
         </div>
       )}
@@ -7086,8 +7202,9 @@ function formatTodoDate(stamp: string) {
   return new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
-function TodoSide({ title, lots, onOpen, adding, sent, onAdd }: { title: string; lots: Lot[]; onOpen: (id: string) => void; adding?: boolean; sent?: Set<string>; onAdd?: (lot: Lot) => void }) {
+function TodoSide({ title, lots, onOpen, adding, sent, onAdd, addingMaint, sentMaint, onAddMaint }: { title: string; lots: Lot[]; onOpen: (id: string) => void; adding?: boolean; sent?: Set<string>; onAdd?: (lot: Lot) => void; addingMaint?: boolean; sentMaint?: Set<string>; onAddMaint?: (lot: Lot) => void }) {
   const rows = [...lots].sort((a, b) => Number(a.lot) - Number(b.lot));
+  const mark = (lot: Lot) => `side-${lot.id}-${title}`;
   return (
     <section>
       <div className="todo-side-head">
@@ -7095,11 +7212,20 @@ function TodoSide({ title, lots, onOpen, adding, sent, onAdd }: { title: string;
         <button
           type="button"
           className="todo-add"
-          disabled={!rows.length || rows.every((lot) => sent?.has(`side-${lot.id}-${title}`))}
+          disabled={!rows.length || rows.every((lot) => sent?.has(mark(lot)))}
           onClick={() => rows.forEach((lot) => onAdd?.(lot))}
           aria-label={`Add all ${title} to manager to-do`}
         >
-          {rows.length && rows.every((lot) => sent?.has(`side-${lot.id}-${title}`)) ? "✓" : "+"}
+          {rows.length && rows.every((lot) => sent?.has(mark(lot))) ? "✓" : "+"}
+        </button>
+        <button
+          type="button"
+          className="todo-add"
+          disabled={!rows.length || rows.every((lot) => sentMaint?.has(mark(lot)))}
+          onClick={() => rows.forEach((lot) => onAddMaint?.(lot))}
+          aria-label={`Add all ${title} to maintenance to-do`}
+        >
+          {rows.length && rows.every((lot) => sentMaint?.has(mark(lot))) ? "✓" : "M"}
         </button>
       </div>
       <ul className="todo-scroll">
@@ -7112,8 +7238,13 @@ function TodoSide({ title, lots, onOpen, adding, sent, onAdd }: { title: string;
                 <em>{displayName(lot) || "—"}</em>
               </button>
               {adding ? (
-                <button type="button" className="todo-add" disabled={sent?.has(`side-${lot.id}-${title}`)} onClick={() => onAdd?.(lot)} aria-label={`Add lot ${lot.lot} to manager to-do`}>
-                  {sent?.has(`side-${lot.id}-${title}`) ? "✓" : "+"}
+                <button type="button" className="todo-add" disabled={sent?.has(mark(lot))} onClick={() => onAdd?.(lot)} aria-label={`Add lot ${lot.lot} to manager to-do`}>
+                  {sent?.has(mark(lot)) ? "✓" : "+"}
+                </button>
+              ) : null}
+              {addingMaint ? (
+                <button type="button" className="todo-add" disabled={sentMaint?.has(mark(lot))} onClick={() => onAddMaint?.(lot)} aria-label={`Add lot ${lot.lot} to maintenance to-do`}>
+                  {sentMaint?.has(mark(lot)) ? "✓" : "M"}
                 </button>
               ) : null}
             </div>
@@ -7135,6 +7266,9 @@ function TodoList({
   adding = false,
   sent,
   onAdd,
+  addingMaint = false,
+  sentMaint,
+  onAddMaint,
 }: {
   items: { id: string; lot: string; address: string; name: string; notes: string; text: string; date: string }[];
   done: Set<string>;
@@ -7146,6 +7280,9 @@ function TodoList({
   adding?: boolean;
   sent?: Set<string>;
   onAdd?: (item: { id: string; lot: string; address: string; name: string; notes: string; text: string; date: string }) => void;
+  addingMaint?: boolean;
+  sentMaint?: Set<string>;
+  onAddMaint?: (item: { id: string; lot: string; address: string; name: string; notes: string; text: string; date: string }) => void;
 }) {
   if (items.length === 0) return <p className="todo-empty">{empty}</p>;
   return (
@@ -7166,6 +7303,11 @@ function TodoList({
               {adding ? (
                 <button type="button" className="todo-add" disabled={sent?.has(item.id)} onClick={() => onAdd?.(item)} aria-label="Add to manager to-do">
                   {sent?.has(item.id) ? "✓" : "+"}
+                </button>
+              ) : null}
+              {addingMaint ? (
+                <button type="button" className="todo-add" disabled={sentMaint?.has(item.id)} onClick={() => onAddMaint?.(item)} aria-label="Add to maintenance to-do">
+                  {sentMaint?.has(item.id) ? "✓" : "M"}
                 </button>
               ) : null}
             </div>

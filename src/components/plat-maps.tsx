@@ -1,16 +1,6 @@
 import { memo, type CSSProperties } from "react";
-import { displayName, isRenterLot, matches, matchesFilter, type Lot, type LotFilter } from "@/data/lots";
+import { displayName, isRenterLot, matches, matchesFilter, needsWash, type Lot, type LotFilter } from "@/data/lots";
 
-
-function needsWash(lot: { pressureWash?: string; washDate?: string }) {
-  if (lot.pressureWash === "Needs") return true;
-  const date = lot.washDate?.slice(0, 10) ?? "";
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
-  const then = new Date(`${date}T00:00:00`);
-  const due = new Date(then);
-  due.setMonth(due.getMonth() + 6);
-  return due.getTime() <= Date.now();
-}
 
 export type SheetId = 1 | 2 | 3;
 
@@ -965,6 +955,19 @@ const LotBox = memo(function LotBox({
       tabIndex={0}
       aria-label={`Lot ${lot.lot}, ${lot.address} ${lot.street}, ${shown}`}
       aria-pressed={selected}
+      onPointerDown={(e) => {
+        const node = e.currentTarget as SVGGElement;
+        node.dataset.px = String(e.clientX);
+        node.dataset.py = String(e.clientY);
+      }}
+      onPointerUp={(e) => {
+        if (e.pointerType === "mouse") return;
+        const node = e.currentTarget as SVGGElement;
+        const dx = e.clientX - Number(node.dataset.px ?? e.clientX);
+        const dy = e.clientY - Number(node.dataset.py ?? e.clientY);
+        if (dx * dx + dy * dy > 64) return;
+        onSelect(lot.id);
+      }}
       onClick={() => onSelect(lot.id)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -992,7 +995,7 @@ const LotBox = memo(function LotBox({
         </g>
       ) : null}
       {marked ? (
-        <rect data-lot-id={lot.id} x={noteX} y={noteY} width={note} height={note} rx={1} fill="#ffe56a" stroke="#1c1916" strokeWidth={1} transform={`rotate(-8 ${noteX + note / 2} ${noteY + note / 2})`} />
+        <rect className="lot-sticky" data-lot-id={lot.id} x={noteX} y={noteY} width={note} height={note} rx={1} fill="#ffe56a" stroke="#1c1916" strokeWidth={1} transform={`rotate(-8 ${noteX + note / 2} ${noteY + note / 2})`} />
       ) : null}
       {symbols && !heat && (lot.noMow === "Yes" || lot.noMow === "Owe" || lot.noMow === "NO-OWE" || lot.noMow === "Owe-Mow" || lot.noMow === "Unmowed") ? (
         <g pointerEvents="none">
@@ -1096,7 +1099,7 @@ const LotBox = memo(function LotBox({
           s={Math.min(fsLot * 0.85, box.h * 0.34)}
         />
       ) : null}
-      {symbols && !heat && needsWash(lot) ? (
+      {!heat && needsWash(lot) ? (
         <SprayMark
           x={box.x + box.w - 3 - Math.min(fsLot * 0.85, box.h * 0.34)}
           y={

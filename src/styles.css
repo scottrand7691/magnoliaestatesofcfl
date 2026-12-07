@@ -813,6 +813,7 @@ h1 {
 
 .lot {
   cursor: pointer;
+  touch-action: manipulation;
 }
 .nav-drop { min-width: 220px; }
 .nav-row {
@@ -1028,6 +1029,8 @@ h1 {
   filter: drop-shadow(0 0 2px #fff);
 }
 
+.lot .lot-sticky,
+.app[data-theme="dark"] .lot .lot-sticky { fill: #ffe56a !important; stroke: #1c1916 !important; }
 .lot.dim { opacity: 0.2; }
 .lot .lot-num { fill: #000; }
 
@@ -4057,7 +4060,8 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   border-radius: 8px;
   background: #fff;
 }
-.pin-marks { position: absolute; top: 6px; right: 6px; display: flex; gap: 3px; }
+.print-cols { display: flex; flex-wrap: wrap; gap: 4px 10px; max-width: 720px; }
+.print-cols label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
 .lot-stickies { display: grid; gap: 6px; margin-top: 8px; }
 .lot-stickies p { margin: 0; padding: 8px 10px; border-radius: 2px; color: #1c1916; }
 .pin-wrap { position: relative; }
@@ -4067,6 +4071,7 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   padding: 0;
   border: 1px solid rgb(28 25 22 / 35%);
   border-radius: 2px;
+  background: #ffe56a !important;
   box-shadow: 1px 1px 0 rgb(28 25 22 / 18%);
   transform: rotate(-8deg);
   cursor: pointer;

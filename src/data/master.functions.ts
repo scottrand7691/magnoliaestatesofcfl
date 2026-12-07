@@ -97,28 +97,10 @@ function newerBook(left: MasterBook | null, right: MasterBook | null) {
   return (right.saved || "") > (left.saved || "") ? right : left;
 }
 
-async function fetchRemoteBook(url: string): Promise<MasterBook | null> {
-  try {
-    const res = await fetch(`${url}?v=${Date.now()}`, { cache: "no-store", signal: AbortSignal.timeout(8000), headers: { "User-Agent": "magnolia-estates" } });
-    if (!res.ok) return null;
-    const book = (await res.json()) as MasterBook;
-    if (!book || !Array.isArray(book.lots) || book.lots.length === 0) return null;
-    return book;
-  } catch {
-    return null;
-  }
-}
-
 async function readSharedBook(): Promise<MasterBook | null> {
   const db = await readDbBook();
   const file = await readFileBook();
-  let best = newerBook(db.ok ? db.book : null, file);
-  best = newerBook(best, await fetchRemoteBook("https://raw.githubusercontent.com/scottrand7691/mag-estates-master-app/main/magnolia-register.json"));
-  const own = process.env.VITE_PUBLIC_HOSTNAME || "";
-  if (!own.includes("apple-opal-jade-beam")) {
-    best = newerBook(best, await fetchRemoteBook("https://apple-opal-jade-beam.grok.me/api/register"));
-  }
-  return best;
+  return newerBook(db.ok ? db.book : null, file);
 }
 
 
