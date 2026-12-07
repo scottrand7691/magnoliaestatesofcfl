@@ -5840,6 +5840,7 @@ html[data-theme="dark"] body,
 .btn-save { background: #1d6b32 !important; color: #fff !important; }
 .btn-sync { background: #2f6bff !important; color: #fff !important; }
 .save-stamp { position: absolute; right: 12px; bottom: 10px; z-index: 4; padding: 3px 8px; border-radius: 999px; background: rgb(255 255 255 / 86%); color: var(--color-muted); font-size: 11px; border: 1px solid var(--color-line); }
+.data-version { position: sticky; bottom: 0; z-index: 5; padding: 4px 12px; text-align: center; font-size: 11px; color: var(--color-muted); background: var(--color-bg); border-top: 1px solid var(--color-line); }
 .today-pill { margin-left: 8px; padding: 1px 6px; border-radius: 999px; background: #e10600; color: #fff; font-size: 10px; font-weight: 750; letter-spacing: 0.06em; text-transform: uppercase; }
 .settings-slot .map-drop { left: auto; right: 0; }
 .map-frame { position: relative; box-shadow: 0 10px 28px rgb(22 32 28 / 8%); border-radius: 16px; background: rgb(255 255 255 / 55%); backdrop-filter: blur(12px); border: 1px solid rgb(255 255 255 / 60%); }

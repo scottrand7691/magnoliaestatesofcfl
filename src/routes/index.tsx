@@ -2647,6 +2647,9 @@ function Home() {
   const [syncState, setSyncState] = useState<SyncState>("local");
   const [hardState, setHardState] = useState<"none" | "saving" | "saved" | "failed" | "loaded">("none");
   const [hardAt, setHardAt] = useState("");
+  const [dataVersion, setDataVersion] = useState(() => {
+    try { return localStorage.getItem(STORAGE_AT) || ""; } catch { return ""; }
+  });
   useEffect(() => {
     if (hardState === "saved" || hardState === "loaded") playNotice("ok");
     if (hardState === "failed") playNotice("bad");
@@ -2818,6 +2821,7 @@ function Home() {
       try { localStorage.removeItem(DIRTY_KEY); } catch { /* the shared register is the copy */ }
       rememberLots(next, master.saved);
       localSaved.current = master.saved || localSaved.current;
+      setDataVersion(master.saved || "");
       setLots(next);
     })();
     return () => {
@@ -2940,6 +2944,7 @@ function Home() {
       reportSync("synced");
       setHardState("saved");
       setHardAt(new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }));
+      setDataVersion(book.saved);
       setQbNote(result?.where === "shared" ? "Saved to the shared copy." : "Saved on this computer only.");
     }).catch((err) => {
       if (editSeq.current === seq) dirtyRef.current = true;
@@ -2990,6 +2995,7 @@ function Home() {
     if (quiet) return;
     setHardState("loaded");
     setHardAt(new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }));
+    setDataVersion(master.saved || "");
     setQbNote(clashes.length ? `Loaded. Kept your unsaved edits on ${clashes.length} field${clashes.length === 1 ? "" : "s"}.` : `Loaded the newer copy. ${next.length} lots.`);
   }
 
@@ -4125,6 +4131,9 @@ function Home() {
         </LotGuard>
         )}
       </div>
+      <footer className="data-version">
+        Data version {dataVersion ? new Date(dataVersion).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : "not saved yet"}
+      </footer>
     </main>
   );
 }
