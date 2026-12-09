@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { markStoreChanged } from "@/data/store-sync";
 
 const KEY = "magnolia-audit";
 const USER_KEY = "magnolia-audit-user";
@@ -34,6 +35,7 @@ export function logAudit(action: string, detail: string, lot?: string) {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? "[]") as AuditEntry[];
     const next = [{ id: crypto.randomUUID(), at: new Date().toISOString(), user: auditUser() || "Unknown", action, detail, lot }, ...raw].slice(0, 500);
     localStorage.setItem(KEY, JSON.stringify(next));
+    markStoreChanged();
   } catch {
     /* keep working if storage is full */
   }

@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { logAudit } from "./audit";
+import { markStoreChanged } from "@/data/store-sync";
 
 const KEY = "magnolia-inventory";
 
@@ -27,8 +28,14 @@ export function Inventory() {
       return seed();
     }
   });
+  const stockReady = useRef(false);
   useEffect(() => {
     localStorage.setItem(KEY, JSON.stringify(stock));
+    if (!stockReady.current) {
+      stockReady.current = true;
+      return;
+    }
+    markStoreChanged();
   }, [stock]);
   function patch(section: string, id: string, next: Partial<Item>) {
     const item = stock[section]?.find((row) => row.id === id);

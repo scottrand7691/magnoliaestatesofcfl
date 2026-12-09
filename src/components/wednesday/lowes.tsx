@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { markStoreChanged } from "@/data/store-sync";
 
 const LIST_KEY = "magnolia-lowes-list";
 const STOCK_KEY = "magnolia-inventory";
@@ -39,8 +40,14 @@ export function LowesShop() {
   const [rows, setRows] = useState<Row[]>(loadList);
   const [needed, setNeeded] = useState<string[]>([]);
 
+  const listReady = useRef(false);
   useEffect(() => {
     localStorage.setItem(LIST_KEY, JSON.stringify(rows));
+    if (!listReady.current) {
+      listReady.current = true;
+      return;
+    }
+    markStoreChanged();
   }, [rows]);
 
   useEffect(() => {

@@ -134,11 +134,11 @@ export const HOME_COLUMNS: RegisterCol[] = [
   { label: "Single or double", kind: "homeWide" },
 ];
 
-function lotCostShares(lots: Lot[]) {
+export function lotCostShares(lots: Lot[]) {
   return splitPool(lots, 30000);
 }
 
-function insuranceShares(lots: Lot[]) {
+export function insuranceShares(lots: Lot[]) {
   return splitPool(
     lots.filter((lot) => lot.homeIns === "Yes"),
     7000,
@@ -159,15 +159,15 @@ function splitPool(lots: Lot[], dollars: number) {
   return shares;
 }
 
-function sewerShares(lots: Lot[]) {
+export function sewerShares(lots: Lot[]) {
   return splitPool(lots, 30000);
 }
 
-function waterShares(lots: Lot[]) {
+export function waterShares(lots: Lot[]) {
   return splitPool(lots, 30000);
 }
 
-function garbageShares(lots: Lot[]) {
+export function garbageShares(lots: Lot[]) {
   return splitPool(lots, 30000);
 }
 

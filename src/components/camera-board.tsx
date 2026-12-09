@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { markStoreChanged } from "@/data/store-sync";
 
 const CAMERA_KEY = "magnolia-camera-office";
 const PLANT_CAMERA_KEY = "magnolia-camera-plant";
@@ -24,6 +25,7 @@ function writePlantCamera(link: string) {
     plant.cameraLink = link;
     localStorage.setItem("magnolia-treatment-plant", JSON.stringify(plant));
   } catch { /* the camera page still has the link */ }
+  markStoreChanged();
 }
 
 function readExtraCameras(): ExtraCamera[] {
@@ -42,8 +44,14 @@ export function CameraBoard() {
   });
   const [extras, setExtras] = useState<ExtraCamera[]>(readExtraCameras);
   const [open, setOpen] = useState<{ title: string; link: string } | null>(null);
+  const camerasReady = useRef(false);
   useEffect(() => {
     try { localStorage.setItem(EXTRA_CAMERAS_KEY, JSON.stringify(extras)); } catch { /* the list stays on screen */ }
+    if (!camerasReady.current) {
+      camerasReady.current = true;
+      return;
+    }
+    markStoreChanged();
   }, [extras]);
   function askLink(current: string) {
     const next = window.prompt("Paste the camera link", current);
@@ -78,10 +86,10 @@ export function CameraBoard() {
         </section>
         <section className="plant-tile">
           <h3>Office</h3>
-          <button type="button" className="plant-cam" onClick={() => openCamera("Office", officeLink, (link) => { setOfficeLink(link); try { localStorage.setItem(CAMERA_KEY, link); } catch { /* the tile still shows the link */ } })}>
+          <button type="button" className="plant-cam" onClick={() => openCamera("Office", officeLink, (link) => { setOfficeLink(link); try { localStorage.setItem(CAMERA_KEY, link); } catch { /* the tile still shows the link */ } markStoreChanged(); })}>
             {officeLink ? <iframe title="Office camera" src={officeLink} /> : <span>Add a camera link</span>}
           </button>
-          <button type="button" className="business-secondary" onClick={() => { const next = askLink(officeLink); if (next === null) return; setOfficeLink(next); try { localStorage.setItem(CAMERA_KEY, next); } catch { /* the tile still shows the link */ } }}>Change link</button>
+          <button type="button" className="business-secondary" onClick={() => { const next = askLink(officeLink); if (next === null) return; setOfficeLink(next); try { localStorage.setItem(CAMERA_KEY, next); } catch { /* the tile still shows the link */ } markStoreChanged(); }}>Change link</button>
         </section>
         {extras.map((camera) => (
           <section className="plant-tile" key={camera.id}>

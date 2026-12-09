@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { markStoreChanged } from "@/data/store-sync";
 import { logAudit } from "./audit";
 
 const KEY = "magnolia-treatment-plant";
@@ -142,6 +143,7 @@ export function TreatmentPlant() {
     } catch {
       /* the plant copy still has the link */
     }
+    if (plantReady.current) markStoreChanged();
   }, [plant]);
 
   useEffect(() => {

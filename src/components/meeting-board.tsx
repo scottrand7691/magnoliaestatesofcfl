@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { PlatMap } from "@/components/plat-maps";
 import { readMaster, saveBoard } from "@/data/master.functions";
+import { markStoreChanged } from "@/data/store-sync";
 import type { BusinessTask } from "@/data/business.functions";
 import type { Lot } from "@/data/lots";
 
@@ -36,6 +37,7 @@ function dismissSticky(id: string) {
   const next = loadDismissedStickies();
   next.add(id);
   localStorage.setItem(DISMISSED_STICKY_KEY, JSON.stringify([...next]));
+  markStoreChanged();
 }
 
 function loadTaskStickies(): Record<string, TaskSticky[]> {
@@ -52,12 +54,14 @@ function writeTaskSticky(taskId: string, sticky: TaskSticky) {
   const list = Array.isArray(all[taskId]) ? all[taskId] : [];
   if (!list.some((item) => item.id === sticky.id)) all[taskId] = [...list, sticky];
   localStorage.setItem(TASK_STICKY_KEY, JSON.stringify(all));
+  markStoreChanged();
 }
 
 function eraseTaskSticky(id: string) {
   const all = loadTaskStickies();
   for (const key of Object.keys(all)) all[key] = (all[key] ?? []).filter((item) => item.id !== id);
   localStorage.setItem(TASK_STICKY_KEY, JSON.stringify(all));
+  markStoreChanged();
 }
 const STICKY_COLORS = ["#f08200", "#c6f000", "#46a0ff", "#ff4040", "#ffe628"];
 const STICKY_SOLID: Record<string, string> = {
@@ -107,6 +111,7 @@ export function postResidentBroadcast(title: string, message: string) {
   try {
     const saved = loadBoard(HOA_BOARD_KEY).filter((item) => item.text !== note.text);
     localStorage.setItem(HOA_BOARD_KEY, JSON.stringify([note, ...saved]));
+    markStoreChanged();
   } catch {
     /* the email or text still opens */
   }
@@ -257,6 +262,7 @@ export function MeetingBoard({ lots, onOpen, onSave, resident = false }: { lots:
     if (!ready) return;
     try {
       localStorage.setItem(boardKey, JSON.stringify(notes));
+      markStoreChanged();
     } catch {
       /* the notes stay on screen */
     }
@@ -342,6 +348,7 @@ export function MeetingBoard({ lots, onOpen, onSave, resident = false }: { lots:
     try {
       const saved = loadBoard(boardKey).filter((item) => item.id !== id);
       localStorage.setItem(boardKey, JSON.stringify([{ id, kind: "pin", text: body, when: "", color: stickyColor, pin: target }, ...saved]));
+      markStoreChanged();
     } catch {
       /* the next render writes the board again */
     }

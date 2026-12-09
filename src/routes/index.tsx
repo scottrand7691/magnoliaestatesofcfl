@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Component, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type FormEvent } from "react";
 import { CameraBoard } from "@/components/camera-board";
-import { HOME_COLUMNS, REGISTER_COLUMNS, RegisterTable, SHORT_COLUMNS, byStreetAddress, isOutsideLot, joinName, nameParts, neighbors, outsideLotOrder, parkLotOrder, streetGroup } from "@/components/register-table";
+import { HOME_COLUMNS, REGISTER_COLUMNS, RegisterTable, SHORT_COLUMNS, byStreetAddress, garbageShares, insuranceShares, isOutsideLot, joinName, lotCostShares, nameParts, neighbors, outsideLotOrder, parkLotOrder, sewerShares, streetGroup, waterShares } from "@/components/register-table";
 import { BOARD_KEY, BusinessCalendar, MeetingBoard, loadBoard, postResidentBroadcast, type BoardNote } from "@/components/meeting-board";
 import { KeyMark, PersonMark, PlatMap, SHEET_COPY, SprayMark, type SheetId } from "@/components/plat-maps";
 import { AuditLog, logAudit, setAuditUser } from "@/components/wednesday/audit";
@@ -13,6 +13,7 @@ import { TreatmentPlant } from "@/components/wednesday/treatment-plant";
 import { VendorDirectory, VendorPortal, vendorList, vendorTodoItems } from "@/components/wednesday/vendors";
 import { buildTodo, dayStamp, depositReminder, displayName, isRenterLot, LOTS, matches, matchesFilter, moveOutLot, needsWash, parseDay, petFee, rentGap, rentTotal, sheetOf, withEmptyMow, type Guest, type Lot, type LotFilter, type LotStatus, type MaintJob, type Stay } from "@/data/lots";
 import { listVersions, readMaster, restoreVersion, saveBills, saveBoard, saveMowings, writeMaster } from "@/data/master.functions";
+import { markStoreChanged, STORE_EVENT } from "@/data/store-sync";
 import { addBusinessAttachment, deleteBusinessAttachment, deleteBusinessTask, listBusinessAttachments, listBusinessHistory, listBusinessTasks, readBusinessAttachment, saveBusinessTask, type BusinessAttachment, type BusinessHistoryEntry, type BusinessTask } from "@/data/business.functions";
 
 export const Route = createFileRoute("/")({ component: Home });
@@ -719,7 +720,7 @@ function saveNoticeForm(kind: NoticeKind, file: NoticeForm | null) {
   const next = loadNoticeForms();
   if (file) next[kind] = file;
   else delete next[kind];
-  try { localStorage.setItem(NOTICE_FORM_KEY, JSON.stringify(next)); } catch { /* the print still uses this visit */ }
+  try { localStorage.setItem(NOTICE_FORM_KEY, JSON.stringify(next)); markStoreChanged(); } catch { /* the print still uses this visit */ }
   return next;
 }
 
@@ -966,6 +967,32 @@ function restoreStore(store: Record<string, string> | undefined) {
   if (!store) return;
   for (const [key, value] of Object.entries(store)) {
     if (typeof value !== "string" || !isAppKey(key)) continue;
+    if (key === TODO_DONE_KEY || key === MANAGER_TODO_KEY || key === MAINT_TODO_KEY || key === HOA_KEY) {
+      try {
+        const local = JSON.parse(localStorage.getItem(key) ?? "[]") as unknown;
+        const remote = JSON.parse(value) as unknown;
+        if (key === TODO_DONE_KEY) {
+          const ids = new Set<string>([
+            ...(Array.isArray(local) ? local.filter((id) => typeof id === "string") : []),
+            ...(Array.isArray(remote) ? remote.filter((id) => typeof id === "string") : []),
+          ]);
+          localStorage.setItem(key, JSON.stringify([...ids]));
+        } else {
+          const rows = [...(Array.isArray(remote) ? remote : []), ...(Array.isArray(local) ? local : [])].filter((row) => row && typeof row === "object");
+          const byId = new Map<string, { done?: boolean }>();
+          for (const row of rows) {
+            const id = String((row as { id?: string }).id ?? "");
+            if (!id) continue;
+            const prev = byId.get(id);
+            byId.set(id, prev?.done ? { ...(row as object), done: true } : (row as { done?: boolean }));
+          }
+          localStorage.setItem(key, JSON.stringify([...byId.values()]));
+        }
+      } catch {
+        /* keep the marks already on this screen */
+      }
+      continue;
+    }
     try {
       localStorage.setItem(key, value);
     } catch {
@@ -1585,7 +1612,7 @@ function Home() {
   const showMoney = session?.role === "landlord";
   useEffect(() => {
     if (!manager) return;
-    if (view === "home" || view === "meeting" || view === "todo" || view === "business" || view === "heat" || view === "register" || view === "audit" || view === "increase" || view === "alert" || view === "hoa") setView("map");
+    if (view === "meeting" || view === "todo" || view === "business" || view === "heat" || view === "register" || view === "audit" || view === "increase" || view === "alert" || view === "hoa") setView("map");
   }, [manager, view]);
   const [registerMode, setRegisterMode] = useState<"short" | "full" | "homes">("short");
   const [printKeys, setPrintKeys] = useState<string[]>(["lot", "name", "phone", "address", "street"]);
@@ -2236,6 +2263,31 @@ function Home() {
     return () => { window.clearInterval(beat); window.removeEventListener("storage", check); };
   }, []);
   useEffect(() => {
+    let timer = 0;
+    const writeStore = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const book = masterPayload(lotsRef.current, []);
+        markOwnSave(book.saved);
+        localSaved.current = book.saved;
+        seenRemote.current = book.saved;
+        void tryTwice(() => writeMaster({ data: { ...book, replace: true, role: "landlord", actor: manager ? managerName || "Manager" : landlordName || "Landlord" } })).then(() => {
+          setHardState("saved");
+          setHardAt(new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }));
+          setDataVersion(book.saved);
+        }).catch(() => {
+          setHardState("failed");
+          setQbNote("Saved on this computer. The hard copy did not take that list yet.");
+        });
+      }, 700);
+    };
+    window.addEventListener(STORE_EVENT, writeStore);
+    return () => {
+      window.removeEventListener(STORE_EVENT, writeStore);
+      window.clearTimeout(timer);
+    };
+  }, [manager, managerName, landlordName]);
+  useEffect(() => {
     if (view !== "meeting") return;
     const notes = loadBoard();
     const newest = notes.find((note) => note.kind === "message" || note.kind === "sticky");
@@ -2640,6 +2692,7 @@ function Home() {
       <div className="toolbar">
         {residentId ? (
           <div className="tabs" role="tablist" aria-label="Resident">
+            <button className="tab" type="button" aria-pressed={view === "home"} onClick={() => setView("home")}>Home</button>
             <button className="tab" type="button" aria-pressed={view === "map"} onClick={() => { setView("map"); setMain(true); }}>Map</button>
             <button className="tab" type="button" aria-pressed={view === "map" && selected === residentId} onClick={() => { setView("map"); setMain(true); setSelected(residentId); }}>My home</button>
             <button className="tab" type="button" aria-pressed={view === "meeting"} onClick={() => setView("meeting")}>Messages</button>
@@ -2648,14 +2701,17 @@ function Home() {
           </div>
         ) : vendorId ? (
           <div className="tabs" role="tablist" aria-label="Vendor">
+            <button className="tab" type="button" aria-pressed={view === "home"} onClick={() => setView("home")}>Home</button>
             <button className="tab" type="button" aria-pressed={view === "map"} onClick={() => { setView("map"); setMain(true); }}>Map</button>
             <button className="tab" type="button" aria-pressed={view === "vendors"} onClick={() => setView("vendors")}>Documents</button>
             <button className="tab tab-end" type="button" onClick={() => { saveSession(null); setSession(null); }}>Sign out</button>
           </div>
         ) : maintenance ? (
           <div className="tabs" role="tablist" aria-label="Maintenance">
+            <button className="tab" type="button" aria-pressed={view === "home"} onClick={() => setView("home")}>Home</button>
             <button className="tab" type="button" aria-pressed={view === "map"} onClick={() => { setView("map"); setMain(true); }}>Map</button>
             <button className="tab" type="button" aria-pressed={view === "handyman"} onClick={() => setView("handyman")}>Maintenance</button>
+            <button className="tab" type="button" aria-pressed={view === "plant"} onClick={() => setView("plant")}>Treatment Plant</button>
             <button className="tab tab-end" type="button" onClick={() => { saveSession(null); setSession(null); }}>Sign out</button>
           </div>
         ) : (
@@ -2762,6 +2818,7 @@ function Home() {
             </>
           ) : (
             <>
+              <button className="tab" type="button" role="tab" aria-pressed={view === "home"} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setView("home"); }}>Home</button>
               <button className="tab" type="button" role="tab" aria-pressed={view === "mgrtodo"} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setView("mgrtodo"); }}>To-Do</button>
               <button className="tab" type="button" role="tab" aria-pressed={view === "cameras"} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setView("cameras"); }}>Cameras</button>
               <button className="tab" type="button" role="tab" aria-pressed={view === "mow"} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setView("mow"); }}>Mow</button>
@@ -3075,7 +3132,7 @@ function Home() {
           {!hydrated ? (
             <p className="qb-note">Loading the register…</p>
           ) : view === "home" ? (
-            showMoney ? <HomeBoard lots={lots} onOpen={(id) => setView(id as typeof view)} /> : null
+            <HomeBoard lots={lots} onOpen={(id) => setView(id as typeof view)} allowed={residentId ? ["map", "meeting", "hoa"] : vendorId ? ["map", "vendors"] : maintenance ? ["map", "handyman", "plant"] : manager ? ["map", "todo", "cameras", "mow", "handyman", "plant", "vendors"] : ["map", "meeting", "todo", "cameras", "mow", "business", "heat", "handyman", "plant", "vendors", "register", "audit"]} />
           ) : view === "plant" ? (
             <TreatmentPlant />
           ) : view === "cameras" ? (
@@ -3091,7 +3148,7 @@ function Home() {
                   Inventory
                 </button>
               </div>
-              {maintTab === "inventory" ? <Inventory /> : <><HandymanBoard lots={lots} onOpen={openLot} /><LowesShop /></>}
+              {maintTab === "inventory" ? <Inventory /> : <><HandymanBoard lots={lots} onOpen={openLot} onSave={saveLot} /><LowesShop /></>}
             </div>
           ) : view === "vendors" ? (
             vendorId ? <VendorPortal vendorId={vendorId} /> : <VendorDirectory />
@@ -3553,6 +3610,7 @@ function loadNamedTodos(key: string): ManagerTask[] {
 function saveNamedTodos(key: string, items: ManagerTask[]) {
   try { localStorage.setItem(key, JSON.stringify(items)); } catch { /* the list stays on screen */ }
   window.dispatchEvent(new Event(key));
+  markStoreChanged();
 }
 
 function loadManagerTodos(): ManagerTask[] {
@@ -3585,7 +3643,12 @@ function ManagerTodo({ lots, onOpen }: { lots: Lot[]; onOpen: (id: string) => vo
   const [lotId, setLotId] = useState("");
   const [addingMaint, setAddingMaint] = useState(false);
   const [sentMaint, setSentMaint] = useState<Set<string>>(() => new Set(loadMaintTodos().map((item) => item.mark || item.id)));
+  const managerReady = useRef(false);
   useEffect(() => {
+    if (!managerReady.current) {
+      managerReady.current = true;
+      return;
+    }
     saveManagerTodos(items);
   }, [items]);
   function sendMaint(item: ManagerTask) {
@@ -3650,7 +3713,7 @@ function ManagerTodo({ lots, onOpen }: { lots: Lot[]; onOpen: (id: string) => vo
       </form>
       {items.length ? (
         <ul className="resident-links">
-          {items.map((item) => {
+          {[...items].sort((a, b) => Number(a.done) - Number(b.done)).map((item) => {
             const home = lots.find((lot) => lot.id === item.lotId);
             return (
               <li key={item.id} className="resident-link">
@@ -3718,7 +3781,7 @@ function MaintTodo({ lots, onOpen }: { lots: Lot[]; onOpen: (id: string) => void
       </form>
       {items.length ? (
         <ul className="resident-links">
-          {items.map((item) => {
+          {[...items].sort((a, b) => Number(a.done) - Number(b.done)).map((item) => {
             const home = lots.find((lot) => lot.id === item.lotId);
             return (
               <li key={item.id} className="resident-link">
@@ -3746,8 +3809,14 @@ function HoaBoard() {
     }
   });
   const [text, setText] = useState("");
+  const hoaReady = useRef(false);
   useEffect(() => {
     try { localStorage.setItem(HOA_KEY, JSON.stringify(items)); } catch { /* the list stays on screen */ }
+    if (!hoaReady.current) {
+      hoaReady.current = true;
+      return;
+    }
+    markStoreChanged();
   }, [items]);
   return (
     <div className="home-board">
@@ -3769,7 +3838,7 @@ function HoaBoard() {
       </form>
       {items.length ? (
         <ul className="resident-links">
-          {items.map((item) => (
+          {[...items].sort((a, b) => Number(a.done) - Number(b.done)).map((item) => (
             <li key={item.id} className="resident-link">
               <label className="stock-check">
                 <input type="checkbox" checked={item.done} onChange={() => setItems((current) => current.map((row) => row.id === item.id ? { ...row, done: !row.done } : row))} />
@@ -5006,7 +5075,14 @@ function TodoBoard({ lots, onOpen, onSave, onManager }: { lots: Lot[]; onOpen: (
     }
     return map;
   }, [lots, board]);
-  const [done, setDone] = useState<Set<string>>(() => new Set());
+  const [done, setDone] = useState<Set<string>>(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(TODO_DONE_KEY) ?? "[]") as unknown;
+      return new Set(Array.isArray(raw) ? raw.filter((id) => typeof id === "string") : []);
+    } catch {
+      return new Set();
+    }
+  });
   const [rank, setRank] = useState<Record<string, number>>({});
   const [adding, setAdding] = useState(false);
   const [addingMaint, setAddingMaint] = useState(false);
@@ -5041,15 +5117,9 @@ function TodoBoard({ lots, onOpen, onSave, onManager }: { lots: Lot[]; onOpen: (
     if (checking) next.add(id);
     else next.delete(id);
     localStorage.setItem(TODO_DONE_KEY, JSON.stringify([...next]));
+    markStoreChanged();
     setDone(next);
     if (!checking) return;
-    const current = items.find((item) => item.id === id);
-    if (!current) return;
-    const label = noteBand(current.notes);
-    const bandItems = items.filter((item) => noteBand(item.notes) === label);
-    const index = bandItems.findIndex((item) => item.id === id);
-    const follow = [...bandItems.slice(index + 1), ...bandItems.slice(0, index)].find((item) => !next.has(item.id));
-    if (follow) onOpen(follow.id);
   }
   function shift(id: string, dir: -1 | 1, list: { id: string }[]) {
     const index = list.findIndex((item) => item.id === id);
@@ -5067,6 +5137,7 @@ function TodoBoard({ lots, onOpen, onSave, onManager }: { lots: Lot[]; onOpen: (
       next[b] = hold;
       if (next[a] === next[b]) next[a] = next[b] + (dir < 0 ? 1 : -1);
       localStorage.setItem(TODO_RANK_KEY, JSON.stringify(next));
+      markStoreChanged();
       return next;
     });
   }
@@ -5150,12 +5221,22 @@ function TodoBoard({ lots, onOpen, onSave, onManager }: { lots: Lot[]; onOpen: (
                 <h3>Completed</h3>
                 <TodoList items={doneItems} done={done} onToggle={toggle} onShift={(id, dir) => shift(id, dir, doneItems)} onOpen={onOpen} empty="Nothing completed." stickies={stickies} adding={adding} sent={sent} onAdd={(item) => sendManager([item.lot ? `Lot ${item.lot}` : "", item.name, item.text || item.notes].filter(Boolean).join(" · "), lots.some((lot) => lot.id === item.id) ? item.id : undefined, item.id)} addingMaint={addingMaint} sentMaint={sentMaint} onAddMaint={(item) => sendMaint([item.lot ? `Lot ${item.lot}` : "", item.name, item.text || item.notes].filter(Boolean).join(" · "), lots.some((lot) => lot.id === item.id) ? item.id : undefined, item.id)} />
               </section>
-            ) : shown.length ? noteBands(shown).map(([label, group]) => (
-              <section key={label}>
-                <h3>{label}</h3>
-                <TodoList items={group} done={done} onToggle={toggle} onShift={(id, dir) => shift(id, dir, group)} onOpen={onOpen} empty="" stickies={stickies} adding={adding} sent={sent} onAdd={(item) => sendManager([item.lot ? `Lot ${item.lot}` : "", item.name, item.text || item.notes].filter(Boolean).join(" · "), lots.some((lot) => lot.id === item.id) ? item.id : undefined, item.id)} addingMaint={addingMaint} sentMaint={sentMaint} onAddMaint={(item) => sendMaint([item.lot ? `Lot ${item.lot}` : "", item.name, item.text || item.notes].filter(Boolean).join(" · "), lots.some((lot) => lot.id === item.id) ? item.id : undefined, item.id)} />
-              </section>
-            )) : <p className="todo-empty">Nothing open.</p>}
+            ) : (
+              <>
+                {shown.length ? noteBands(shown).map(([label, group]) => (
+                  <section key={label}>
+                    <h3>{label}</h3>
+                    <TodoList items={group} done={done} onToggle={toggle} onShift={(id, dir) => shift(id, dir, group)} onOpen={onOpen} empty="" stickies={stickies} adding={adding} sent={sent} onAdd={(item) => sendManager([item.lot ? `Lot ${item.lot}` : "", item.name, item.text || item.notes].filter(Boolean).join(" · "), lots.some((lot) => lot.id === item.id) ? item.id : undefined, item.id)} addingMaint={addingMaint} sentMaint={sentMaint} onAddMaint={(item) => sendMaint([item.lot ? `Lot ${item.lot}` : "", item.name, item.text || item.notes].filter(Boolean).join(" · "), lots.some((lot) => lot.id === item.id) ? item.id : undefined, item.id)} />
+                  </section>
+                )) : <p className="todo-empty">Nothing open.</p>}
+                {doneItems.length ? (
+                  <section id="todo-completed" className="todo-completed">
+                    <h3>Completed</h3>
+                    <TodoList items={doneItems} done={done} onToggle={toggle} onShift={(id, dir) => shift(id, dir, doneItems)} onOpen={onOpen} empty="" stickies={stickies} adding={adding} sent={sent} onAdd={(item) => sendManager([item.lot ? `Lot ${item.lot}` : "", item.name, item.text || item.notes].filter(Boolean).join(" · "), lots.some((lot) => lot.id === item.id) ? item.id : undefined, item.id)} addingMaint={addingMaint} sentMaint={sentMaint} onAddMaint={(item) => sendMaint([item.lot ? `Lot ${item.lot}` : "", item.name, item.text || item.notes].filter(Boolean).join(" · "), lots.some((lot) => lot.id === item.id) ? item.id : undefined, item.id)} />
+                  </section>
+                ) : null}
+              </>
+            )}
           </div>
           <aside className="todo-side">
             <TodoSide title="Rent not paid" lots={lots.filter((lot) => Boolean(lot.lateRent?.trim()) || lot.status === "Eviction")} onOpen={onOpen} adding={adding} sent={sent} onAdd={(lot) => sendManager(`Rent not paid · Lot ${lot.lot} · ${[lot.address, lot.street].filter(Boolean).join(" ")} · ${displayName(lot) || "—"}`, lot.id, `side-${lot.id}-Rent not paid`)} addingMaint={addingMaint} sentMaint={sentMaint} onAddMaint={(lot) => sendMaint(`Rent not paid · Lot ${lot.lot} · ${[lot.address, lot.street].filter(Boolean).join(" ")} · ${displayName(lot) || "—"}`, lot.id, `side-${lot.id}-Rent not paid`)} />

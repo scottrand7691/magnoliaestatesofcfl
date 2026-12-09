@@ -1,19 +1,39 @@
-import { useMemo, useState } from "react";
-import type { Lot } from "@/data/lots";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { dayStamp, type Lot, type MaintJob } from "@/data/lots";
+import { markStoreChanged } from "@/data/store-sync";
 
 type Job = { id: string; lot: string; lotId?: string; category: string; note: string; priority: "Low" | "Medium" | "High"; status: "Open" | "In progress" | "Done"; photo?: string; auto?: boolean };
+const EXTRA_KEY = "magnolia-work-orders";
+
+function loadExtra(): Job[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(EXTRA_KEY) ?? "[]") as unknown;
+    return Array.isArray(raw) ? raw.filter((item) => item && typeof item === "object") as Job[] : [];
+  } catch {
+    return [];
+  }
+}
 
 function due(value?: string) {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   return new Date(`${value}T00:00:00`).getTime() <= Date.now() + 14 * 86400000;
 }
 
-export function HandymanBoard({ lots, onOpen }: { lots: Lot[]; onOpen?: (id: string) => void }) {
-  const [extra, setExtra] = useState<Job[]>([]);
+export function HandymanBoard({ lots, onOpen, onSave }: { lots: Lot[]; onOpen?: (id: string) => void; onSave?: (next: Lot) => void }) {
+  const [extra, setExtra] = useState<Job[]>(() => (typeof window === "undefined" ? [] : loadExtra()));
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
   const [lotId, setLotId] = useState("");
   const [photo, setPhoto] = useState("");
+  const extraReady = useRef(false);
+  useEffect(() => {
+    try { localStorage.setItem(EXTRA_KEY, JSON.stringify(extra)); } catch { /* the lot copy is the hard copy */ }
+    if (!extraReady.current) {
+      extraReady.current = true;
+      return;
+    }
+    markStoreChanged();
+  }, [extra]);
   const auto = useMemo<Job[]>(() => lots.flatMap((lot) => {
     const rows: Job[] = [];
     if (due(lot.acCleaning)) rows.push({ id: `${lot.id}-clean`, lot: lot.lot, lotId: lot.id, category: "AC cleaning", note: `Due ${lot.acCleaning}`, priority: "Low", status: "Open", auto: true });
@@ -31,12 +51,20 @@ export function HandymanBoard({ lots, onOpen }: { lots: Lot[]; onOpen?: (id: str
     status: "Open" as const,
     photo: job.photo,
   }))), [lots]);
-  const jobs = [...extra.filter((job) => job.status !== "Done"), ...fromLots, ...auto];
+  const savedIds = new Set(fromLots.map((job) => job.id));
+  const jobs = [...extra.filter((job) => job.status !== "Done" && !savedIds.has(job.id)), ...fromLots, ...auto];
   const groups = ["Work order", "AC cleaning", "Change filter", "AC service", "General"];
   function add() {
     if (!note.trim() && !photo) return;
     const picked = lots.find((item) => item.id === lotId);
-    setExtra((current) => [{ id: crypto.randomUUID(), lot: picked?.lot ?? "", lotId, category: "Work order", note: note.trim() || "Photo", priority: "Medium", status: "Open", photo }, ...current]);
+    const id = crypto.randomUUID();
+    const body = note.trim() || "Photo";
+    const job: Job = { id, lot: picked?.lot ?? "", lotId, category: "Work order", note: body, priority: "Medium", status: "Open", photo };
+    setExtra((current) => [job, ...current]);
+    if (picked && onSave) {
+      const entry: MaintJob = { id, date: dayStamp(), note: body, done: "", photo };
+      onSave({ ...picked, maintLog: [entry, ...(picked.maintLog ?? [])] });
+    }
     setNote("");
     setPhoto("");
     setOpen(false);

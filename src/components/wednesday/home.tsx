@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { PlatMap } from "@/components/plat-maps";
 import { buildTodo, dayStamp, displayName, parseDay, type Guest, type Lot } from "@/data/lots";
+import { markStoreChanged } from "@/data/store-sync";
 
 type Choice = { id: string; page: string; title: string; view: string };
 
 const CHOICES: Choice[] = [
-  { id: "w-month", page: "Widgets", title: "Month snapshot", view: "map" },
+  { id: "w-month", page: "Widgets", title: "Month snapshot", view: "heat" },
   { id: "w-due", page: "Widgets", title: "Due this week", view: "todo" },
   { id: "w-maint", page: "Widgets", title: "Maintenance this week", view: "handyman" },
   { id: "w-bills", page: "Widgets", title: "Bills this week", view: "business" },
@@ -44,13 +45,18 @@ const CHOICES: Choice[] = [
 ];
 
 const SLOT_KEY = "magnolia-home-slots";
-const WIDGETS = CHOICES.filter((choice) => choice.page === "Widgets");
 
-function loadSlots(): (string | null)[] {
+function allowedChoices(allowed: string[]) {
+  const views = new Set(allowed);
+  return CHOICES.filter((choice) => views.has(choice.view));
+}
+
+function loadSlots(key: string, allowed: string[]): (string | null)[] {
+  const choices = allowedChoices(allowed);
   try {
-    const saved = JSON.parse(localStorage.getItem(SLOT_KEY) ?? "null");
-    if (Array.isArray(saved) && saved.length >= 4) {
-      return saved.map((id) => (typeof id === "string" && WIDGETS.some((choice) => choice.id === id) ? id : null));
+    const saved = JSON.parse(localStorage.getItem(key) ?? "null");
+    if (Array.isArray(saved) && saved.length) {
+      return saved.map((id) => (typeof id === "string" && choices.some((choice) => choice.id === id) ? id : null));
     }
   } catch {
     /* start empty */
@@ -66,12 +72,20 @@ function readJson<T>(key: string, fallback: T): T {
   }
 }
 
-export function HomeBoard({ lots, onOpen }: { lots: Lot[]; onOpen: (id: string) => void }) {
-  const [slots, setSlots] = useState<(string | null)[]>(loadSlots);
+export function HomeBoard({ lots, onOpen, allowed = ["map", "meeting", "todo", "mow", "business", "heat", "handyman", "plant", "vendors", "register", "audit", "cameras"] }: { lots: Lot[]; onOpen: (id: string) => void; allowed?: string[] }) {
+  const slotKey = `${SLOT_KEY}-${allowed.slice().sort().join("-")}`;
+  const choices = useMemo(() => allowedChoices(allowed), [allowed]);
+  const [slots, setSlots] = useState<(string | null)[]>(() => loadSlots(slotKey, allowed));
 
+  const slotsReady = useRef(false);
   useEffect(() => {
-    localStorage.setItem(SLOT_KEY, JSON.stringify(slots));
-  }, [slots]);
+    localStorage.setItem(slotKey, JSON.stringify(slots));
+    if (!slotsReady.current) {
+      slotsReady.current = true;
+      return;
+    }
+    markStoreChanged();
+  }, [slots, slotKey]);
 
   function setSlot(index: number, id: string | null) {
     setSlots((current) => current.map((slot, i) => (i === index ? id : slot)));
@@ -87,7 +101,7 @@ export function HomeBoard({ lots, onOpen }: { lots: Lot[]; onOpen: (id: string) 
       </header>
       <div className="home-grid home-slots">
         {slots.map((id, index) => {
-          const choice = WIDGETS.find((item) => item.id === id);
+          const choice = choices.find((item) => item.id === id);
           return (
             <article key={index} className={choice ? "home-slot is-filled" : "home-slot"}>
               {choice ? (
@@ -111,7 +125,7 @@ export function HomeBoard({ lots, onOpen }: { lots: Lot[]; onOpen: (id: string) 
                   Add a tile
                   <select value="" onChange={(e) => setSlot(index, e.target.value || null)}>
                     <option value="">Choose a widget</option>
-                    {WIDGETS.map((item) => (
+                    {choices.map((item) => (
                       <option key={item.id} value={item.id}>
                         {item.title}
                       </option>

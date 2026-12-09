@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { markStoreChanged } from "@/data/store-sync";
 import { logAudit } from "./audit";
 
 type Doc = { uploaded?: string; expires?: string; provider?: string; number?: string; fileName?: string; file?: string };
@@ -82,8 +83,14 @@ export function vendorTodoItems() {
 export function VendorDirectory() {
   const [vendors, setVendors] = useState<Vendor[]>(load);
   const [approvedOnly, setApprovedOnly] = useState(false);
+  const vendorsReady = useRef(false);
   useEffect(() => {
     localStorage.setItem(KEY, JSON.stringify(vendors));
+    if (!vendorsReady.current) {
+      vendorsReady.current = true;
+      return;
+    }
+    markStoreChanged();
   }, [vendors]);
   const approved = (vendor: Vendor) => status(vendor.liability) === "current" && status(vendor.license) === "current" && status(vendor.workersComp) === "current";
   const shown = approvedOnly ? vendors.filter(approved) : vendors;
@@ -170,8 +177,14 @@ export function VendorDirectory() {
 
 export function VendorPortal({ vendorId }: { vendorId: string }) {
   const [vendors, setVendors] = useState<Vendor[]>(load);
+  const portalReady = useRef(false);
   useEffect(() => {
     localStorage.setItem(KEY, JSON.stringify(vendors));
+    if (!portalReady.current) {
+      portalReady.current = true;
+      return;
+    }
+    markStoreChanged();
   }, [vendors]);
   const vendor = vendors.find((item) => item.id === vendorId);
   function upload(key: "liability" | "license" | "workersComp", file: File) {
