@@ -428,6 +428,7 @@ export const PlatMap = memo(function PlatMap({
   hideNames = false,
   onlyNameId = "",
   plain = false,
+  rentRoll = "",
 }: {
   sheet: SheetId;
   query: string;
@@ -447,6 +448,7 @@ export const PlatMap = memo(function PlatMap({
   hideNames?: boolean;
   onlyNameId?: string;
   plain?: boolean;
+  rentRoll?: string;
 }) {
   const spec = SHEETS[sheet];
   const [, , vbW, vbH] = spec.viewBox.split(/[ ,]/).map(Number);
@@ -547,6 +549,7 @@ export const PlatMap = memo(function PlatMap({
             heat={heat ? (heat[lot.id] ?? { fill: "#d5d0c8", ink: "#1c1916", value: "" }) : null}
             hot={dropLot === lot.id}
             marked={stickyIds?.has(lot.id) ?? false}
+            rentRoll={rentRoll}
           />
         );
       })}
@@ -802,6 +805,7 @@ const LotBox = memo(function LotBox({
   hot = false,
   marked = false,
   hideNames = false,
+  rentRoll = "",
 }: {
   box: Box;
   lot: Lot;
@@ -815,6 +819,7 @@ const LotBox = memo(function LotBox({
   hot?: boolean;
   marked?: boolean;
   hideNames?: boolean;
+  rentRoll?: string;
 }) {
   const shown = hideNames ? "" : displayName(lot);
   const names = hideNames
@@ -909,24 +914,30 @@ const LotBox = memo(function LotBox({
     !heat && depositUrgent(lot) ? "#f5aaaa" : "",
   ].filter(Boolean);
   const split = halves.length >= 2;
+  const rollOpen = Boolean(rentRoll);
+  const rollMark = rentRoll ? lot.rentRolls?.[rentRoll] : "";
+  const rollPaid = rollOpen && Boolean(rollMark) && rollMark !== "no";
+  const rollEmpty = rollOpen && !rollPaid && (rollMark === "no" || lot.status === "Empty");
   const cls = [
     "lot",
     heat ? "heat" : "",
-    !heat && lot.status === "Occupied" ? "occupied" : "",
-    !heat && lot.status === "Occupied" && isRenterLot(lot) ? "renter" : "",
-    !heat && lot.status === "Empty" ? "empty" : "",
-    !heat && lot.status === "Empty" && vacantDays(lot.emptySince) >= vacantLimit() ? "vacant" : "",
-    !heat && leaseSoon(lot.leaseEnd) ? "lease" : "",
-    !heat && depositUrgent(lot) ? "deposit" : "",
-    !heat && lot.status === "Open" ? "open" : "",
-    !heat && lot.status === "Eviction" ? "eviction" : "",
-    !heat && lot.issues ? "notes" : "",
-    !heat && !lot.rentPaid && lot.lateRent?.trim() ? "late" : "",
-    !heat && maint && !isLeak ? "maint" : "",
-    !heat && isLeak ? "leak" : "",
-    !heat && needsRoof ? "roof" : "",
+    rollPaid ? "rent-roll" : "",
+    rollEmpty ? "rent-roll-empty" : "",
+    !heat && !rollPaid && !rollEmpty && lot.status === "Occupied" ? "occupied" : "",
+    !heat && !rollPaid && !rollEmpty && lot.status === "Occupied" && isRenterLot(lot) ? "renter" : "",
+    !heat && !rollPaid && !rollEmpty && lot.status === "Empty" ? "empty" : "",
+    !heat && !rollPaid && !rollEmpty && lot.status === "Empty" && vacantDays(lot.emptySince) >= vacantLimit() ? "vacant" : "",
+    !heat && !rollPaid && !rollEmpty && leaseSoon(lot.leaseEnd) ? "lease" : "",
+    !heat && !rollPaid && !rollEmpty && depositUrgent(lot) ? "deposit" : "",
+    !heat && !rollPaid && !rollEmpty && lot.status === "Open" ? "open" : "",
+    !heat && !rollPaid && !rollEmpty && lot.status === "Eviction" ? "eviction" : "",
+    !heat && !rollPaid && !rollEmpty && lot.issues ? "notes" : "",
+    !heat && !rollPaid && !rollEmpty && !lot.rentPaid && lot.lateRent?.trim() ? "late" : "",
+    !heat && !rollPaid && !rollEmpty && maint && !isLeak ? "maint" : "",
+    !heat && !rollPaid && !rollEmpty && isLeak ? "leak" : "",
+    !heat && !rollPaid && !rollEmpty && needsRoof ? "roof" : "",
     dim ? "dim" : "",
-    split ? "split" : "",
+    split && !rollPaid && !rollEmpty ? "split" : "",
     selected ? "selected" : "",
   ]
     .filter(Boolean)
@@ -978,9 +989,9 @@ const LotBox = memo(function LotBox({
     >
       <title>{`Lot ${lot.lot} · ${lot.address} ${lot.street} · ${shown}`}</title>
       {box.points ? (
-        <polygon points={box.points} pointerEvents="fill" data-lot-id={lot.id} />
+        <polygon points={box.points} pointerEvents="fill" data-lot-id={lot.id} style={heat ? { fill: heat.fill } : rollPaid ? { fill: "#16a34a" } : rollEmpty ? { fill: "#dc2626" } : undefined} />
       ) : (
-        <rect x={box.x} y={box.y} width={box.w} height={box.h} pointerEvents="fill" data-lot-id={lot.id} />
+        <rect x={box.x} y={box.y} width={box.w} height={box.h} pointerEvents="fill" data-lot-id={lot.id} style={heat ? { fill: heat.fill } : rollPaid ? { fill: "#16a34a" } : rollEmpty ? { fill: "#dc2626" } : undefined} />
       )}
       {split ? (
         <g pointerEvents="none" clipPath={`url(#clip-${lot.id.replace(/[^a-z0-9]/gi, "")})`}>
@@ -992,6 +1003,66 @@ const LotBox = memo(function LotBox({
           {halves.map((color, index) => (
             <rect key={color} className="split-half" x={box.x + (box.w / halves.length) * index} y={box.y} width={box.w / halves.length} height={box.h} style={{ "--half": color } as CSSProperties} />
           ))}
+        </g>
+      ) : null}
+      {rollPaid ? (
+        <g className="rent-roll-check" pointerEvents="none">
+          <path
+            d={`M ${box.x + box.w * 0.22} ${box.y + box.h * 0.5} L ${box.x + box.w * 0.42} ${box.y + box.h * 0.7} L ${box.x + box.w * 0.78} ${box.y + box.h * 0.3}`}
+            fill="none"
+            stroke="#14532d"
+            strokeWidth={Math.max(10, Math.min(box.w, box.h) * 0.18)}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d={`M ${box.x + box.w * 0.22} ${box.y + box.h * 0.5} L ${box.x + box.w * 0.42} ${box.y + box.h * 0.7} L ${box.x + box.w * 0.78} ${box.y + box.h * 0.3}`}
+            fill="none"
+            stroke="#fff"
+            strokeWidth={Math.max(5, Math.min(box.w, box.h) * 0.09)}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </g>
+      ) : null}
+      {rollEmpty ? (
+        <g className="rent-roll-x" pointerEvents="none">
+          <line
+            x1={box.x + box.w * 0.2}
+            y1={box.y + box.h * 0.2}
+            x2={box.x + box.w * 0.8}
+            y2={box.y + box.h * 0.8}
+            stroke="#7f1d1d"
+            strokeWidth={Math.max(10, Math.min(box.w, box.h) * 0.16)}
+            strokeLinecap="round"
+          />
+          <line
+            x1={box.x + box.w * 0.8}
+            y1={box.y + box.h * 0.2}
+            x2={box.x + box.w * 0.2}
+            y2={box.y + box.h * 0.8}
+            stroke="#7f1d1d"
+            strokeWidth={Math.max(10, Math.min(box.w, box.h) * 0.16)}
+            strokeLinecap="round"
+          />
+          <line
+            x1={box.x + box.w * 0.2}
+            y1={box.y + box.h * 0.2}
+            x2={box.x + box.w * 0.8}
+            y2={box.y + box.h * 0.8}
+            stroke="#fff"
+            strokeWidth={Math.max(4, Math.min(box.w, box.h) * 0.07)}
+            strokeLinecap="round"
+          />
+          <line
+            x1={box.x + box.w * 0.8}
+            y1={box.y + box.h * 0.2}
+            x2={box.x + box.w * 0.2}
+            y2={box.y + box.h * 0.8}
+            stroke="#fff"
+            strokeWidth={Math.max(4, Math.min(box.w, box.h) * 0.07)}
+            strokeLinecap="round"
+          />
         </g>
       ) : null}
       {marked ? (

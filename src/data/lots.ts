@@ -541,6 +541,7 @@ export type Lot = {
   changeLog?: { at: string; by?: string; action: "approved" | "denied"; summary: string }[];
   notices?: { at: string; kind: string; note?: string }[];
   rentPaid?: string;
+  rentRolls?: Record<string, string>;
   emptySince?: string;
   residentPass?: string;
   social4?: string;

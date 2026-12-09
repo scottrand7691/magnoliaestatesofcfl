@@ -1,5 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Component, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type FormEvent } from "react";
+import { CameraBoard } from "@/components/camera-board";
+import { HOME_COLUMNS, REGISTER_COLUMNS, RegisterTable, SHORT_COLUMNS, byStreetAddress, isOutsideLot, joinName, nameParts, neighbors, outsideLotOrder, parkLotOrder, streetGroup } from "@/components/register-table";
+import { BOARD_KEY, BusinessCalendar, MeetingBoard, loadBoard, postResidentBroadcast, type BoardNote } from "@/components/meeting-board";
 import { KeyMark, PersonMark, PlatMap, SHEET_COPY, SprayMark, type SheetId } from "@/components/plat-maps";
 import { AuditLog, logAudit, setAuditUser } from "@/components/wednesday/audit";
 import { HandymanBoard } from "@/components/wednesday/handyman";
@@ -510,16 +513,17 @@ function loadLots(): Lot[] {
   }
 }
 
-function printOnce(win: Window, delay = 200) {
-  let printed = false;
-  const go = () => {
-    if (printed || win.closed) return;
-    printed = true;
+let printLock = 0;
+function printOnce(win: Window, delay = 250) {
+  const now = Date.now();
+  if (now < printLock || win.closed) return;
+  printLock = now + 2000;
+  win.onload = null;
+  window.setTimeout(() => {
+    if (win.closed) return;
     win.focus();
     win.print();
-  };
-  if (win.document.readyState === "complete") setTimeout(go, delay);
-  else win.onload = () => setTimeout(go, delay);
+  }, delay);
 }
 
 function printHtml(html: string) {
@@ -1546,1024 +1550,6 @@ function BusinessBoard({ lots }: { lots: Lot[] }) {
   </div>;
 }
 
-type BoardNote = { id: string; kind: "message" | "sticky" | "reminder" | "pin"; text: string; when: string; color: string; x?: number; y?: number; pin?: string };
-
-const BOARD_KEY = "magnolia-meeting-board";
-const HOA_BOARD_KEY = "magnolia-hoa-board";
-const TASK_STICKY_KEY = "magnolia-task-stickies";
-const DISMISSED_STICKY_KEY = "magnolia-dismissed-stickies";
-type TaskSticky = { id: string; text: string; color: string };
-
-function loadDismissedStickies(): Set<string> {
-  try {
-    const raw = JSON.parse(localStorage.getItem(DISMISSED_STICKY_KEY) ?? "[]") as unknown;
-    return new Set(Array.isArray(raw) ? raw.filter((id) => typeof id === "string") : []);
-  } catch {
-    return new Set();
-  }
-}
-
-function dismissSticky(id: string) {
-  const next = loadDismissedStickies();
-  next.add(id);
-  localStorage.setItem(DISMISSED_STICKY_KEY, JSON.stringify([...next]));
-}
-
-function loadTaskStickies(): Record<string, TaskSticky[]> {
-  try {
-    const raw = JSON.parse(localStorage.getItem(TASK_STICKY_KEY) ?? "{}") as Record<string, TaskSticky[]>;
-    return raw && typeof raw === "object" ? raw : {};
-  } catch {
-    return {};
-  }
-}
-
-function writeTaskSticky(taskId: string, sticky: TaskSticky) {
-  const all = loadTaskStickies();
-  const list = Array.isArray(all[taskId]) ? all[taskId] : [];
-  if (!list.some((item) => item.id === sticky.id)) all[taskId] = [...list, sticky];
-  localStorage.setItem(TASK_STICKY_KEY, JSON.stringify(all));
-}
-
-function eraseTaskSticky(id: string) {
-  const all = loadTaskStickies();
-  for (const key of Object.keys(all)) all[key] = (all[key] ?? []).filter((item) => item.id !== id);
-  localStorage.setItem(TASK_STICKY_KEY, JSON.stringify(all));
-}
-const STICKY_COLORS = ["#f08200", "#c6f000", "#46a0ff", "#ff4040", "#ffe628"];
-const STICKY_SOLID: Record<string, string> = {
-  "rgba(240, 130, 0, 0.76)": "#f08200",
-  "rgba(170, 255, 0, 0.7)": "#c6f000",
-  "rgba(70, 160, 255, 0.62)": "#46a0ff",
-  "rgba(255, 64, 64, 0.55)": "#ff4040",
-  "rgba(255, 230, 40, 0.75)": "#ffe628",
-};
-function solidSticky(color?: string) {
-  if (!color) return "#ffe628";
-  return STICKY_SOLID[color] ?? color;
-}
-const MESSAGE_INK: Record<string, string> = {
-  "rgba(240, 130, 0, 0.76)": "#9a3e00",
-  "rgba(170, 255, 0, 0.7)": "#2f5c00",
-  "rgba(70, 160, 255, 0.62)": "#0d47a1",
-  "rgba(255, 64, 64, 0.55)": "#9b1c1c",
-  "rgba(255, 230, 40, 0.75)": "#6b4e00",
-  "#f08200": "#9a3e00",
-  "#c6f000": "#2f5c00",
-  "#46a0ff": "#0d47a1",
-  "#ff4040": "#9b1c1c",
-  "#ffe628": "#6b4e00",
-};
-
-
-function messageStamp(note: { id: string; when?: string }) {
-  const raw = note.when || (note.id.startsWith("board-") ? note.id.slice(6) : "");
-  const date = new Date(raw);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-}
-
-function messageInk(color: string) {
-  return MESSAGE_INK[color] || (/^#|^rgb/.test(color) ? color : "#111");
-}
-
-function postResidentBroadcast(title: string, message: string) {
-  const note: BoardNote = {
-    id: `alert-${Date.now()}`,
-    kind: "message",
-    text: `EMERGENCY: ${title}. ${message}`.trim(),
-    when: new Date().toISOString(),
-    color: "#9f1d16",
-  };
-  try {
-    const saved = loadBoard(HOA_BOARD_KEY).filter((item) => item.text !== note.text);
-    localStorage.setItem(HOA_BOARD_KEY, JSON.stringify([note, ...saved]));
-  } catch {
-    /* the email or text still opens */
-  }
-}
-
-function loadBoard(key = BOARD_KEY): BoardNote[] {
-  try {
-    const raw = JSON.parse(localStorage.getItem(key) ?? "[]") as BoardNote[];
-    if (!Array.isArray(raw)) return [];
-    return raw.filter((item) => item && typeof item.text === "string" && (item.kind === "message" || item.kind === "sticky" || item.kind === "reminder" || item.kind === "pin"));
-  } catch {
-    return [];
-  }
-}
-
-function PinMarks({ notes, pin, open, onOpen, onRemove }: { notes: BoardNote[]; pin: string; open: string; onOpen: (id: string) => void; onRemove: (id: string) => void }) {
-  const pins = notes.filter((note) => note.kind === "pin" && note.pin === pin);
-  if (!pins.length) return null;
-  return (
-    <span className="pin-marks">
-      {pins.map((item) => (
-        <span className="pin-wrap" key={item.id}>
-          <button type="button" className="pin-mark" style={{ background: item.color || "#ffe56a" }} aria-label="Open sticky note" onClick={(event) => { event.stopPropagation(); onOpen(open === item.id ? "" : item.id); }} />
-          {open === item.id ? (
-            <span className="pin-pop" role="note">
-              {item.text}
-              <button type="button" aria-label="Remove sticky" onClick={() => onRemove(item.id)}>×</button>
-            </span>
-          ) : null}
-        </span>
-      ))}
-    </span>
-  );
-}
-
-function taskStickyNotes(task: BusinessTask): BoardNote[] {
-  const found: BoardNote[] = [];
-  for (const match of task.notes.matchAll(/\[\[sticky:([^|\]]+)\|([^\]]+)\]\]([^\n]*)/g)) {
-    found.push({ id: match[2], kind: "pin", text: match[3], when: "", color: match[1], pin: `task:${task.id}` });
-  }
-  return found;
-}
-
-function dropTarget(nodes: Element[]) {
-  for (const node of nodes) {
-    const el = node as HTMLElement;
-    if (el.closest?.(".is-dragging")) continue;
-    const task = el.closest?.("[data-task-id]") as HTMLElement | null;
-    if (task?.dataset.taskId) return `task:${task.dataset.taskId}`;
-    const todo = el.closest?.("[data-todo-id]") as HTMLElement | null;
-    if (todo?.dataset.todoId) return `todo:${todo.dataset.todoId}`;
-    const day = el.closest?.("[data-date]") as HTMLElement | null;
-    if (day?.dataset.date) return `date:${day.dataset.date}`;
-    const message = el.closest?.("[data-message-id]") as HTMLElement | null;
-    if (message?.dataset.messageId) return `message:${message.dataset.messageId}`;
-    const lot = el.closest?.("[data-lot-id]") as HTMLElement | null;
-    if (lot?.dataset.lotId) return `lot:${lot.dataset.lotId}`;
-    const board = el.closest?.("[data-board]") as HTMLElement | null;
-    if (board?.dataset.board) return `board:${board.dataset.board}`;
-  }
-  return "";
-}
-
-function hitTarget(x: number, y: number, ignore: Element | null) {
-  const nodes = document.elementsFromPoint(x, y).filter((node) => !ignore || (node !== ignore && !ignore.contains(node)));
-  return dropTarget(nodes);
-}
-
-function stickySpot(note: BoardNote, index: number) {
-  return {
-    x: typeof note.x === "number" ? note.x : (index % 4) * 176 + 12,
-    y: typeof note.y === "number" ? note.y : Math.floor(index / 4) * 140 + 12,
-  };
-}
-
-function MeetingBoard({ lots, onOpen, onSave, resident = false }: { lots: Lot[]; onOpen: (id: string) => void; onSave: (lot: Lot) => void; resident?: boolean }) {
-  const boardKey = resident ? HOA_BOARD_KEY : BOARD_KEY;
-  const [notes, setNotes] = useState<BoardNote[]>(() => (typeof window === "undefined" ? [] : loadBoard(boardKey)));
-  const [text, setText] = useState("");
-  const [stickyText, setStickyText] = useState("");
-  const [stickyColor, setStickyColor] = useState(STICKY_COLORS[4]);
-  const [messageColor, setMessageColor] = useState("#111");
-  const [colorOpen, setColorOpen] = useState(false);
-  const [messageColorOpen, setMessageColorOpen] = useState(false);
-  const [boardBox, setBoardBox] = useState<{ w: number; h: number } | null>(() => {
-    if (typeof window === "undefined") return null;
-    try {
-      const saved = JSON.parse(localStorage.getItem("magnolia-resize-board") ?? "") as { w?: number; h?: number };
-      if (saved.w && saved.h) return { w: saved.w, h: saved.h };
-    } catch { /* start at the even split */ }
-    return null;
-  });
-  const composeDrag = useRef<{ dx: number; dy: number; x: number; y: number; w: number; sx: number; sy: number; live: boolean; startPin: string } | null>(null);
-  const [when, setWhen] = useState("");
-  const [ready, setReady] = useState(false);
-  const [biz, setBiz] = useState<BusinessTask[]>([]);
-  const [bills, setBills] = useState<ParkBill[]>([]);
-  const boardRef = useRef<HTMLDivElement>(null);
-  const frameRef = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ id: string; dx: number; dy: number; x: number; y: number; homeX: number; homeY: number; startPin: string } | null>(null);
-  const [dragging, setDragging] = useState("");
-  const [dropHint, setDropHint] = useState("");
-  const [openPin, setOpenPin] = useState("");
-  const [messagesOpen, setMessagesOpen] = useState(false);
-  const [mapMode, setMapMode] = useState<"financial" | "main">("financial");
-  const [dragTick, setDragTick] = useState(0);
-  useEffect(() => {
-    if (resident) {
-      setReady(true);
-      return;
-    }
-    let active = true;
-    void readRegister()
-      .then((book) => {
-        if (!active) return;
-        const saved = Array.isArray(book?.board) ? (book.board as BoardNote[]) : [];
-        if (saved.length) {
-          setNotes((current) => {
-            const gone = loadDismissedStickies();
-            const map = new Map<string, BoardNote>();
-            for (const item of saved) if (item && typeof item.text === "string" && !gone.has(item.id)) map.set(item.id, item);
-            for (const item of current) if (item && typeof item.text === "string" && !gone.has(item.id)) map.set(item.id, item);
-            return [...map.values()];
-          });
-        }
-        if (Array.isArray(book?.bills)) setBills(book.bills.filter((item) => item && typeof (item as ParkBill).name === "string") as ParkBill[]);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setReady(true);
-      });
-    void listBusinessTasks()
-      .then((rows) => {
-        if (active) setBiz(rows);
-      })
-      .catch(() => {});
-    try {
-      const local = JSON.parse(localStorage.getItem(BILLS_KEY) ?? "[]") as ParkBill[];
-      if (Array.isArray(local)) setBills(local.filter((item) => item && typeof item.name === "string"));
-    } catch {
-      /* the calendar still shows tasks */
-    }
-    return () => {
-      active = false;
-    };
-  }, [resident]);
-  useEffect(() => {
-    if (!ready) return;
-    try {
-      localStorage.setItem(boardKey, JSON.stringify(notes));
-    } catch {
-      /* the notes stay on screen */
-    }
-    if (resident) return;
-    const timer = window.setTimeout(() => {
-      void saveBoard({ data: { board: notes } }).catch(() => {});
-    }, 400);
-    return () => window.clearTimeout(timer);
-  }, [notes, ready, resident, boardKey]);
-  useEffect(() => {
-    const root = frameRef.current;
-    if (!root) return;
-    const boxes = [...root.querySelectorAll<HTMLElement>("[data-resize]")];
-    for (const el of boxes) {
-      try {
-        const saved = JSON.parse(localStorage.getItem("magnolia-resize-" + el.dataset.resize) ?? "") as { w?: number; h?: number };
-        if (saved.w && el.dataset.resize !== "tasks" && el.dataset.resize !== "todo" && el.dataset.resize !== "calendar" && el.dataset.resize !== "finance" && el.dataset.resize !== "messages") el.style.width = `${saved.w}px`;
-        if (saved.h && el.dataset.resize !== "tasks" && el.dataset.resize !== "todo" && el.dataset.resize !== "calendar" && el.dataset.resize !== "finance") el.style.height = `${saved.h}px`;
-      } catch {
-        /* keep the starting size */
-      }
-    }
-    const observer = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const el = entry.target as HTMLElement;
-        const id = el.dataset.resize;
-        if (!id) continue;
-        localStorage.setItem("magnolia-resize-" + id, JSON.stringify({ w: Math.round(el.offsetWidth), h: Math.round(el.offsetHeight) }));
-      }
-    });
-    boxes.forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
-  }, []);
-  useEffect(() => {
-    if (!ready || resident) return;
-    setNotes((current) => {
-      const gone = loadDismissedStickies();
-      const have = new Set(current.map((item) => item.id));
-      const extra: BoardNote[] = [];
-      for (const lot of lots) {
-        for (const sticky of lot.stickies ?? []) {
-          if (!have.has(sticky.id) && !gone.has(sticky.id)) extra.push({ id: sticky.id, kind: "pin", text: sticky.text, when: "", color: sticky.color, pin: `todo:${lot.id}` });
-        }
-      }
-      for (const task of biz) {
-        for (const sticky of taskStickyNotes(task)) {
-          if (!have.has(sticky.id) && !gone.has(sticky.id)) extra.push(sticky);
-        }
-      }
-      for (const [taskId, stickies] of Object.entries(loadTaskStickies())) {
-        for (const sticky of stickies) {
-          if (!have.has(sticky.id) && !gone.has(sticky.id)) extra.push({ id: sticky.id, kind: "pin", text: sticky.text, when: "", color: sticky.color, pin: `task:${taskId}` });
-        }
-      }
-      const kept = current.filter((item) => !gone.has(item.id));
-      return extra.length || kept.length !== current.length ? [...extra, ...kept] : current;
-    });
-  }, [lots, biz, ready]);
-  function add(kind: BoardNote["kind"]) {
-    const body = text.trim();
-    if (!body || (kind === "reminder" && !when)) return;
-    setNotes((current) => {
-      const stickiesNow = current.filter((item) => item.kind === "sticky").length;
-      return [{ id: `board-${Date.now()}`, kind, text: body, when: kind === "reminder" ? when : new Date().toISOString(), color: kind === "message" ? messageColor : STICKY_COLORS[current.length % STICKY_COLORS.length], x: kind === "sticky" ? 12 + (stickiesNow % 4) * 176 : undefined, y: kind === "sticky" ? 12 : undefined }, ...current];
-    });
-    setText("");
-    if (kind === "reminder") setWhen("");
-  }
-  function boardPoint(x: number, y: number) {
-    const host = frameRef.current?.querySelector<HTMLElement>("[data-board]");
-    const rect = host?.getBoundingClientRect();
-    return {
-      x: Math.max(8, Math.round(x - (rect?.left ?? 0) + (host?.scrollLeft ?? 0))),
-      y: Math.max(8, Math.round(y - (rect?.top ?? 0) + (host?.scrollTop ?? 0))),
-    };
-  }
-  function pinCompose(pin: string) {
-    const body = stickyText.trim();
-    if (!body) return;
-    const id = `pin-${Date.now()}`;
-    const target = pin.startsWith("lot:") ? `todo:${pin.slice(4)}` : pin;
-    setNotes((current) => [{ id, kind: "pin", text: body, when: "", color: stickyColor, pin: target }, ...current]);
-    try {
-      const saved = loadBoard(boardKey).filter((item) => item.id !== id);
-      localStorage.setItem(boardKey, JSON.stringify([{ id, kind: "pin", text: body, when: "", color: stickyColor, pin: target }, ...saved]));
-    } catch {
-      /* the next render writes the board again */
-    }
-    setStickyText("");
-    setOpenPin(id);
-    rememberPin(id, body, stickyColor, target);
-  }
-  function rememberPin(id: string, body: string, color: string, target: string) {
-    if (resident) return;
-    const lotId = target.startsWith("todo:") ? target.slice(5) : target.startsWith("task:lot-note:") ? target.slice("task:lot-note:".length) : "";
-    if (lotId) {
-      const lot = lots.find((item) => item.id === lotId);
-      if (lot) onSave({ ...lot, stickies: [...(lot.stickies ?? []), { id, text: body, color }] });
-    }
-    if (target.startsWith("task:")) {
-      const taskId = target.slice(5);
-      writeTaskSticky(taskId, { id, text: body, color });
-      const task = biz.find((item) => item.id === taskId);
-      if (task && !taskId.startsWith("lot-note:")) {
-        const notesText = `${task.notes ? `${task.notes}\n` : ""}[[sticky:${color}|${id}]]${body}`;
-        const next = { ...task, notes: notesText };
-        setBiz((current) => current.map((item) => (item.id === taskId ? next : item)));
-        void saveBusinessTask({ data: { task: next, action: "Updated" } })
-          .then((saved) => setBiz((current) => current.map((item) => (item.id === saved.id ? saved : item))))
-          .catch(() => {});
-      }
-    }
-  }
-  function forgetPin(id: string) {
-    setNotes((current) => current.filter((item) => item.id !== id));
-    eraseTaskSticky(id);
-    const lot = lots.find((item) => item.stickies?.some((sticky) => sticky.id === id));
-    if (lot) onSave({ ...lot, stickies: (lot.stickies ?? []).filter((sticky) => sticky.id !== id) });
-    const task = biz.find((item) => item.notes.includes(`|${id}]]`));
-    if (task) {
-      const notesText = task.notes.split("\n").filter((line) => !line.includes(`|${id}]]`)).join("\n").trim();
-      void saveBusinessTask({ data: { task: { ...task, notes: notesText }, action: "Updated" } })
-        .then((saved) => setBiz((current) => current.map((item) => (item.id === saved.id ? saved : item))))
-        .catch(() => {});
-    }
-  }
-  const todos = useMemo(() => buildTodo(lots), [lots]);
-  const business = useMemo(() => {
-    const saved = new Set(biz.map((task) => task.id));
-    return [...noteTasksFromLots(lots).filter((task) => !saved.has(task.id)), ...biz].filter((task) => task.status !== "Completed");
-  }, [biz, lots]);
-  const reminders = notes.filter((note) => note.kind === "reminder").sort((a, b) => a.when.localeCompare(b.when));
-  const stickies = notes.filter((note) => note.kind === "sticky");
-  const messages = notes.filter((note) => note.kind === "message");
-  const emergencies = resident ? messages.filter((note) => note.text.startsWith("EMERGENCY:")) : [];
-  const chat = resident ? messages.filter((note) => !note.text.startsWith("EMERGENCY:")) : messages;
-  return (
-    <div className="meeting-board" ref={frameRef}>
-      {resident && emergencies.length ? (
-        <section className="meeting-alert">
-          <h3>Emergency</h3>
-          <ul>
-            {emergencies.map((note) => (
-              <li key={note.id}>
-                <p>{note.text.replace(/^EMERGENCY:\s*/, "")}</p>
-                <small className="message-stamp">{messageStamp(note)}</small>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-      <div className="meeting-main">
-        <div className="meeting-tiles" style={boardBox ? { ["--board-w" as string]: `${boardBox.w}px`, ["--board-h" as string]: `${boardBox.h}px` } : undefined}>
-          <section className={dropHint === "board:meeting" ? "meeting-tile bulletin-tile drop-ready" : "meeting-tile bulletin-tile"} data-board="meeting">
-            <h2>{resident ? "HOA Meeting Board" : "Meeting Board"}</h2>
-            <div className="meeting-compose">
-              <div
-                className={composeDrag.current?.live ? "compose-sticky-wrap is-dragging" : "compose-sticky-wrap"}
-                style={composeDrag.current?.live ? { background: solidSticky(stickyColor), position: "fixed", left: composeDrag.current.x, top: composeDrag.current.y, width: composeDrag.current.w, zIndex: 80 } : { background: solidSticky(stickyColor) }}
-                onPointerDown={(event) => {
-                  const target = event.target as HTMLElement;
-                  if (target.closest("button") || target.closest("textarea") || !stickyText.trim()) return;
-                  const rect = event.currentTarget.getBoundingClientRect();
-                  composeDrag.current = { dx: event.clientX - rect.left, dy: event.clientY - rect.top, x: rect.left, y: rect.top, w: rect.width, sx: event.clientX, sy: event.clientY, live: false, startPin: "" };
-                  event.currentTarget.setPointerCapture(event.pointerId);
-                }}
-                onPointerMove={(event) => {
-                  const active = composeDrag.current;
-                  if (!active) return;
-                  if (!active.live) {
-                    if (Math.hypot(event.clientX - active.sx, event.clientY - active.sy) < 6) return;
-                    active.live = true;
-                    active.startPin = hitTarget(active.sx, active.sy, event.currentTarget);
-                    (event.currentTarget.querySelector("textarea") as HTMLTextAreaElement | null)?.blur();
-                  }
-                  active.x = event.clientX - active.dx;
-                  active.y = event.clientY - active.dy;
-                  const hint = hitTarget(event.clientX, event.clientY, event.currentTarget);
-                  setDropHint((current) => (current === hint ? current : hint));
-                  setDragTick((tick) => tick + 1);
-                }}
-                onPointerUp={(event) => {
-                  const active = composeDrag.current;
-                  if (!active) return;
-                  const pin = active.live ? hitTarget(event.clientX, event.clientY, event.currentTarget) : "";
-                  const moved = Math.hypot(event.clientX - active.sx, event.clientY - active.sy);
-                  const body = stickyText.trim();
-                  composeDrag.current = null;
-                  setDropHint("");
-                  setDragTick((tick) => tick + 1);
-                  if (!active.live) return;
-                  if (pin.startsWith("board:") && moved > 24 && body) {
-                    const spot = boardPoint(active.x, active.y);
-                    setNotes((current) => [{ id: `board-${Date.now()}`, kind: "sticky", text: body, when: "", color: stickyColor, pin: "board:meeting", x: spot.x, y: spot.y }, ...current]);
-                    setStickyText("");
-                    return;
-                  }
-                  if (pin && pin !== active.startPin) {
-                    pinCompose(pin);
-                    return;
-                  }
-                  if (moved > 24 && body) {
-                    setNotes((current) => [{ id: `board-${Date.now()}`, kind: "sticky", text: body, when: "", color: stickyColor, x: Math.round(active.x), y: Math.round(active.y) }, ...current]);
-                    setStickyText("");
-                  }
-                }}
-                onPointerCancel={() => {
-                  composeDrag.current = null;
-                  setDropHint("");
-                  setDragTick((tick) => tick + 1);
-                }}
-              >
-                <button type="button" className="sticky-color" style={{ background: stickyColor }} aria-label="Choose sticky color" aria-expanded={colorOpen} onMouseDown={(event) => event.preventDefault()} onClick={() => setColorOpen((open) => !open)} />
-                {colorOpen ? (
-                  <span className="sticky-colors">
-                    {STICKY_COLORS.map((color) => (
-                      <button key={color} type="button" style={{ background: color }} aria-label={`Sticky color ${color}`} onMouseDown={(event) => event.preventDefault()} onClick={() => { setStickyColor(color); setColorOpen(false); }} />
-                    ))}
-                  </span>
-                ) : null}
-                <textarea
-                  className="compose-sticky"
-                  rows={3}
-                  value={stickyText}
-                  placeholder="Sticky note"
-                  onChange={(event) => setStickyText(event.target.value)}
-                />
-              </div>
-            </div>
-            {stickies.filter((note) => note.pin === "board:meeting").map((note) => {
-              const live = drag.current?.id === note.id;
-              const spot = live ? { x: drag.current!.x, y: drag.current!.y } : { x: note.x ?? 24, y: note.y ?? 72 };
-              return (
-                <article
-                  key={note.id}
-                  className={dragging === note.id ? "sticky is-dragging" : "sticky"}
-                  style={{ background: solidSticky(note.color), position: live ? "fixed" : "absolute", left: spot.x, top: spot.y, zIndex: live ? 80 : 5 }}
-                  onPointerDown={(event) => {
-                    const target = event.target as HTMLElement;
-                    if (target.closest("button") || target.closest("p")) return;
-                    const rect = event.currentTarget.getBoundingClientRect();
-                    drag.current = { id: note.id, dx: event.clientX - rect.left, dy: event.clientY - rect.top, x: rect.left, y: rect.top, homeX: rect.left, homeY: rect.top, startPin: "board:meeting" };
-                    setDragging(note.id);
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                  }}
-                  onPointerMove={(event) => {
-                    const active = drag.current;
-                    if (!active || active.id !== note.id) return;
-                    active.x = event.clientX - active.dx;
-                    active.y = event.clientY - active.dy;
-                    const hint = hitTarget(event.clientX, event.clientY, event.currentTarget);
-                    setDropHint((current) => (current === hint ? current : hint));
-                    setDragTick((tick) => tick + 1);
-                  }}
-                  onPointerUp={(event) => {
-                    const active = drag.current;
-                    if (!active || active.id !== note.id) return;
-                    const pin = hitTarget(event.clientX, event.clientY, event.currentTarget);
-                    const left = Math.round(active.x);
-                    const top = Math.round(active.y);
-                    drag.current = null;
-                    setDragging("");
-                    setDropHint("");
-                    if (pin.startsWith("board:") || !pin) {
-                      const spot = boardPoint(left, top);
-                      setNotes((current) => current.map((item) => (item.id === note.id ? { ...item, pin: "board:meeting", x: spot.x, y: spot.y } : item)));
-                      return;
-                    }
-                    const target = pin.startsWith("lot:") ? `todo:${pin.slice(4)}` : pin;
-                    rememberPin(note.id, note.text, note.color, target);
-                    setNotes((current) => current.map((item) => (item.id === note.id ? { ...item, kind: "pin", pin: target, x: undefined, y: undefined } : item)));
-                    setOpenPin(note.id);
-                  }}
-                  onPointerCancel={() => {
-                    if (drag.current?.id !== note.id) return;
-                    drag.current = null;
-                    setDragging("");
-                    setDropHint("");
-                  }}
-                >
-                  <button type="button" aria-label="Remove sticky" onClick={() => setNotes((current) => current.filter((item) => item.id !== note.id))}>×</button>
-                  <p>{note.text}</p>
-                </article>
-              );
-            })}
-            <button
-              type="button"
-              className="board-resize"
-              aria-label="Resize meeting board"
-              onPointerDown={(event) => {
-                const grid = event.currentTarget.closest(".meeting-tiles") as HTMLElement | null;
-                const tile = event.currentTarget.closest(".bulletin-tile") as HTMLElement | null;
-                if (!grid || !tile) return;
-                event.preventDefault();
-                event.stopPropagation();
-                const rect = tile.getBoundingClientRect();
-                const bounds = grid.getBoundingClientRect();
-                const startX = event.clientX;
-                const startY = event.clientY;
-                const startW = rect.width;
-                const startH = rect.height;
-                const size = (x: number, y: number) => ({
-                  w: Math.round(Math.max(220, Math.min(bounds.width - 180, startW + x - startX))),
-                  h: Math.round(Math.max(160, Math.min(bounds.height - 160, startH + y - startY))),
-                });
-                const move = (e: PointerEvent) => setBoardBox(size(e.clientX, e.clientY));
-                const up = (e: PointerEvent) => {
-                  window.removeEventListener("pointermove", move);
-                  window.removeEventListener("pointerup", up);
-                  const next = size(e.clientX, e.clientY);
-                  setBoardBox(next);
-                  try { localStorage.setItem("magnolia-resize-board", JSON.stringify(next)); } catch { /* the size stays until refresh */ }
-                };
-                window.addEventListener("pointermove", move);
-                window.addEventListener("pointerup", up);
-              }}
-            />
-          </section>
-          <div className="message-float meeting-tile" data-resize="messages">
-            <div className="message-head">
-              <h3>Message Board</h3>
-              {chat.length > 2 ? (
-                <button type="button" className="message-all" onClick={() => setMessagesOpen((open) => !open)}>{messagesOpen ? "Show latest" : "All messages"}</button>
-              ) : null}
-            </div>
-            {chat.length ? (
-              <ul className="meeting-messages">
-                {(messagesOpen ? chat : chat.slice(0, 2)).map((note) => (
-                  <li key={note.id} data-message-id={note.id} className={dropHint === `message:${note.id}` ? "drop-ready" : ""}>
-                    <p><span className="message-line"><span className="message-ink" style={{ color: messageInk(note.color) }}>{note.text}</span>{note.when?.slice(0, 10) === dayStamp() ? <i className="today-pill">Today</i> : null}<small className="message-stamp">{messageStamp(note)}</small></span></p>
-                    <PinMarks notes={notes} pin={`message:${note.id}`} open={openPin} onOpen={setOpenPin} onRemove={forgetPin} />
-                    <button type="button" aria-label="Remove message" onClick={() => setNotes((current) => current.filter((item) => item.id !== note.id))}>×</button>
-                  </li>
-                ))}
-              </ul>
-            ) : <p className="message-empty">No messages yet.</p>}
-            <div className="message-compose">
-              <textarea
-                className="message-write"
-                rows={1}
-                value={text}
-                placeholder="Write a message"
-                style={{ color: messageInk(messageColor), fontWeight: 700 }}
-                onChange={(event) => setText(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.shiftKey) {
-                    event.preventDefault();
-                    add("message");
-                  }
-                }}
-              />
-              <button type="button" className="sticky-color message-color" style={{ background: messageColor }} aria-label="Choose message color" aria-expanded={messageColorOpen} onMouseDown={(event) => event.preventDefault()} onClick={() => setMessageColorOpen((open) => !open)} />
-              {messageColorOpen ? (
-                <span className="sticky-colors message-colors">
-                  {["#111", ...STICKY_COLORS].map((color) => (
-                    <button key={color} type="button" style={{ background: color }} aria-label={`Message color ${color}`} onMouseDown={(event) => event.preventDefault()} onClick={() => { setMessageColor(color); setMessageColorOpen(false); }} />
-                  ))}
-                </span>
-              ) : null}
-            </div>
-          </div>
-        <section className="mini-list resize-box" data-resize="tasks">
-          {resident ? null : <>
-          <h3>Business tasks</h3>
-          {business.length === 0 ? <p>No open tasks.</p> : (
-            <ul>
-              {business.map((task) => {
-                const lotId = task.id.startsWith("lot-note:") ? task.id.slice("lot-note:".length) : "";
-                const fromLot = (lots.find((lot) => lot.id === lotId)?.stickies ?? []).map((sticky) => ({ id: sticky.id, kind: "pin" as const, text: sticky.text, when: "", color: sticky.color, pin: `task:${task.id}` }));
-                const fromSaved = (loadTaskStickies()[task.id] ?? []).filter((sticky) => !notes.some((item) => item.id === sticky.id)).map((sticky) => ({ id: sticky.id, kind: "pin" as const, text: sticky.text, when: "", color: sticky.color, pin: `task:${task.id}` }));
-                const pinned = [...notes, ...fromLot, ...fromSaved].filter((note) => note.kind === "pin" && note.pin === `task:${task.id}`);
-                const seen = new Set<string>();
-                const shown = pinned.filter((note) => {
-                  const key = note.text.trim().toLowerCase();
-                  if (seen.has(key)) return false;
-                  seen.add(key);
-                  return true;
-                });
-                return (
-                <li key={task.id} data-task-id={task.id} className={dropHint === `task:${task.id}` ? "drop-ready" : ""}>
-                  <b>{task.title}</b>
-                  <small>{task.category}{task.dueDate ? ` · ${task.dueDate}` : ""}</small>
-                  <PinMarks notes={shown} pin={`task:${task.id}`} open={openPin} onOpen={setOpenPin} onRemove={forgetPin} />
-                </li>
-                );
-              })}
-            </ul>
-          )}
-          </>}
-        </section>
-        {resident ? null : (
-        <section className="mini-list resize-box" data-resize="todo">
-          <h3>To-Do</h3>
-          {todos.length === 0 ? <p>Nothing open.</p> : (
-            <ul>
-              {todos.map((item) => (
-                <li key={item.id} data-todo-id={item.id} className={dropHint === `todo:${item.id}` ? "drop-ready" : ""}>
-                  <button type="button" onClick={() => onOpen(item.id)}>
-                    <b>Lot {item.lot}</b> {item.name || "—"}
-                    <small>{item.notes || item.text || "No notes"}</small>
-                  </button>
-                  <PinMarks
-                    notes={[
-                      ...notes.map((note) => (note.pin === `lot:${item.id}` ? { ...note, pin: `todo:${item.id}` } : note)),
-                      ...(lots.find((lot) => lot.id === item.id)?.stickies ?? [])
-                        .filter((sticky) => !notes.some((note) => note.id === sticky.id))
-                        .map((sticky) => ({ id: sticky.id, kind: "pin" as const, text: sticky.text, when: "", color: sticky.color, pin: `todo:${item.id}` })),
-                    ]}
-                    pin={`todo:${item.id}`}
-                    open={openPin}
-                    onOpen={setOpenPin}
-                    onRemove={forgetPin}
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-        )}
-        <section className="mini-calendar resize-box" data-resize="calendar">
-          <BusinessCalendar
-            mini
-            dropDate={dropHint.startsWith("date:") ? dropHint.slice(5) : ""}
-            pins={notes.filter((note) => note.kind === "pin" && note.pin?.startsWith("date:"))}
-            openPin={openPin}
-            onPin={setOpenPin}
-            bills={bills}
-            tasks={[
-              ...business,
-              ...reminders.map((note) => ({ id: note.id, title: note.text, category: "Other", dueDate: note.when, followUp: "", status: "Open", owner: "", cost: "", reference: "", notes: note.text })),
-            ]}
-          />
-        </section>
-        <section className="mini-finance resize-box" data-resize="finance">
-          {resident ? (
-            <>
-              <div className="mini-map-head"><h3>Map</h3></div>
-              <div className="mini-heat">
-                {([1, 2, 3] as const).map((id) => (
-                  <PlatMap key={id} sheet={id} query="" filter="all" selected={null} lots={lots} hideNames onlyNameId="" onSelect={() => {}} />
-                ))}
-              </div>
-            </>
-          ) : (
-          <>
-          <div className="mini-map-head">
-            <h3>{mapMode === "financial" ? "Financial" : "Main"}</h3>
-            <button type="button" className="mini-map-switch" onClick={() => setMapMode((mode) => (mode === "financial" ? "main" : "financial"))}>
-              {mapMode === "financial" ? "Main map" : "Financial"}
-            </button>
-          </div>
-          {mapMode === "financial" ? (
-            <HeatBoard lots={lots} scoped={lots} selected={null} onOpen={onOpen} mini dropLot={dropHint.startsWith("lot:") ? dropHint.slice(4) : ""} stickyIds={new Set([...notes.filter((note) => note.kind === "pin" && (note.pin?.startsWith("todo:") || note.pin?.startsWith("lot:"))).map((note) => note.pin!.slice(note.pin!.indexOf(":") + 1)), ...lots.filter((lot) => lot.stickies?.length).map((lot) => lot.id)])} />
-          ) : (
-            <div className="mini-heat">
-              {([1, 2, 3] as const).map((id) => (
-                <PlatMap key={id} sheet={id} query="" filter="all" selected={null} lots={lots} dropLot={dropHint.startsWith("lot:") ? dropHint.slice(4) : ""} stickyIds={new Set([...notes.filter((note) => note.kind === "pin" && (note.pin?.startsWith("todo:") || note.pin?.startsWith("lot:"))).map((note) => note.pin!.slice(note.pin!.indexOf(":") + 1)), ...lots.filter((lot) => lot.stickies?.length).map((lot) => lot.id)])} onSelect={onOpen} />
-              ))}
-            </div>
-          )}
-          </>
-          )}
-        </section>
-        </div>
-        {reminders.length ? (
-          <section>
-            <h3>Reminders</h3>
-            <ul className="meeting-reminders">
-              {reminders.map((note) => (
-                <li key={note.id} className={note.when < dayStamp() ? "is-due" : ""}>
-                  <time>{formatTodoDate(note.when)}</time>
-                  <p>{note.text}</p>
-                  <button type="button" aria-label="Remove reminder" onClick={() => setNotes((current) => current.filter((item) => item.id !== note.id))}>×</button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
-      </div>
-      {stickies.filter((note) => note.pin !== "board:meeting").map((note) => {
-        const live = drag.current?.id === note.id;
-        const spot = live ? { x: drag.current!.x, y: drag.current!.y } : { x: note.x ?? 40, y: note.y ?? 80 };
-        return (
-          <article
-            key={note.id}
-            className={dragging === note.id ? "sticky is-dragging" : "sticky"}
-            style={{ background: solidSticky(note.color), position: "fixed", left: spot.x, top: spot.y, zIndex: live ? 80 : 30 }}
-            onPointerDown={(event) => {
-              const target = event.target as HTMLElement;
-              if (target.closest("button") || target.closest("p")) return;
-              const rect = event.currentTarget.getBoundingClientRect();
-              drag.current = { id: note.id, dx: event.clientX - rect.left, dy: event.clientY - rect.top, x: rect.left, y: rect.top, homeX: rect.left, homeY: rect.top, startPin: hitTarget(event.clientX, event.clientY, event.currentTarget) };
-              setDragging(note.id);
-              event.currentTarget.setPointerCapture(event.pointerId);
-            }}
-            onPointerMove={(event) => {
-              const active = drag.current;
-              if (!active || active.id !== note.id) return;
-              active.x = event.clientX - active.dx;
-              active.y = event.clientY - active.dy;
-              const hint = hitTarget(event.clientX, event.clientY, event.currentTarget);
-              setDropHint((current) => (current === hint ? current : hint));
-              setDragTick((tick) => tick + 1);
-            }}
-            onPointerUp={(event) => {
-              const active = drag.current;
-              if (!active || active.id !== note.id) return;
-              const pin = hitTarget(event.clientX, event.clientY, event.currentTarget);
-              const left = Math.round(active.x);
-              const top = Math.round(active.y);
-              drag.current = null;
-              setDragging("");
-              setDropHint("");
-              if (pin.startsWith("board:")) {
-                const spot = boardPoint(left, top);
-                setNotes((current) => current.map((item) => (item.id === note.id ? { ...item, pin: "board:meeting", x: spot.x, y: spot.y } : item)));
-                return;
-              }
-              if (pin && pin !== active.startPin) {
-                const target = pin.startsWith("lot:") ? `todo:${pin.slice(4)}` : pin;
-                rememberPin(note.id, note.text, note.color, target);
-                setNotes((current) => current.map((item) => (item.id === note.id ? { ...item, kind: "pin", pin: target, x: undefined, y: undefined } : item)));
-                setOpenPin(note.id);
-                return;
-              }
-              setNotes((current) => current.map((item) => (item.id === note.id ? { ...item, x: left, y: top } : item)));
-            }}
-            onPointerCancel={() => {
-              if (drag.current?.id !== note.id) return;
-              drag.current = null;
-              setDragging("");
-              setDropHint("");
-            }}
-          >
-            <button type="button" aria-label="Remove sticky" onClick={() => setNotes((current) => current.filter((item) => item.id !== note.id))}>×</button>
-            <p>{note.text}</p>
-          </article>
-        );
-      })}
-    </div>
-  );
-}
-
-const BILLS_KEY = "magnolia-park-bills";
-const BILL_ROWS = [
-  { id: "taxes", name: "Taxes" },
-  { id: "electric", name: "Electric" },
-  { id: "power", name: "Power" },
-  { id: "water", name: "Water" },
-  { id: "garbage", name: "Garbage" },
-  { id: "utilities", name: "Pay utilities" },
-  { id: "cards", name: "Credit cards" },
-  { id: "wiring", name: "Wiring insurance" },
-] as const;
-
-type ParkBill = { id: string; name: string; amount: string; due: string };
-
-function moneyNumber(value: string) {
-  const n = Number(String(value).replace(/[$,\s]/g, ""));
-  return Number.isFinite(n) ? n : 0;
-}
-
-function billTone(days: number | null) {
-  if (days === null) return "";
-  if (days > 15) return "bill-green";
-  if (days > 0) return "bill-orange";
-  return "bill-red";
-}
-
-function billDueLabel(days: number | null) {
-  if (days === null) return "Set a due date";
-  if (days > 1) return `Due in ${days} days`;
-  if (days === 1) return "Due in 1 day";
-  if (days === 0) return "Due today";
-  return `${Math.abs(days)} days past due`;
-}
-
-function BillsBoard({ onChange, children }: { onChange?: (bills: ParkBill[]) => void; children?: ReactNode }) {
-  const [bills, setBills] = useState<ParkBill[]>(() => BILL_ROWS.map((row) => ({ ...row, amount: "", due: "" })));
-  const [ready, setReady] = useState(false);
-  const edited = useRef(false);
-
-  useEffect(() => {
-    let cancel = false;
-    void readRegister()
-      .then((book) => {
-        if (cancel || edited.current) return;
-        const saved = Array.isArray(book?.bills) ? (book.bills as Partial<ParkBill>[]) : null;
-        const local = (() => {
-          try {
-            return JSON.parse(localStorage.getItem(BILLS_KEY) ?? "[]") as Partial<ParkBill>[];
-          } catch {
-            return [];
-          }
-        })();
-        const source = saved?.some((item) => item.amount || item.due) ? saved : local;
-        if (source.length) {
-          setBills(
-            BILL_ROWS.map((row) => {
-              const found = source.find((item) => item.id === row.id);
-              return { ...row, amount: found?.amount ?? "", due: found?.due ?? "" };
-            }),
-          );
-        }
-      })
-      .catch(() => {
-        /* the blank rows stay editable */
-      })
-      .finally(() => {
-        if (!cancel) setReady(true);
-      });
-    return () => {
-      cancel = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!ready) return;
-    try {
-      localStorage.setItem(BILLS_KEY, JSON.stringify(bills));
-    } catch {
-      /* the numbers stay on screen */
-    }
-    const timer = window.setTimeout(() => {
-      onChange?.(bills);
-      void saveBills({ data: { bills } }).catch(() => {
-        /* the browser copy is still there */
-      });
-    }, 400);
-    return () => window.clearTimeout(timer);
-  }, [bills, ready, onChange]);
-
-  function update(id: string, patch: Partial<ParkBill>) {
-    edited.current = true;
-    setBills((rows) => rows.map((row) => (row.id === id ? { ...row, ...patch } : row)));
-  }
-
-  return (
-    <div className="bills-board">
-      {children}
-      <h3 className="bills-title">Bills</h3>
-      <div className="bill-list">
-        {bills.map((bill) => {
-          const days = businessDays(bill.due);
-          const tone = billTone(days);
-          return (
-            <article className={"bill-row " + tone} key={bill.id}>
-              <input aria-label="Expense name" value={bill.name} onChange={(event) => update(bill.id, { name: event.target.value })} />
-              <label>
-                Amount
-                <input
-                  inputMode="decimal"
-                  value={bill.amount}
-                  placeholder="0"
-                  onChange={(event) => update(bill.id, { amount: event.target.value })}
-                />
-              </label>
-              <label>
-                Due date
-                <input type="date" value={bill.due} onChange={(event) => update(bill.id, { due: event.target.value })} />
-              </label>
-              <p className={"bill-days " + tone}>{billDueLabel(days)}</p>
-            </article>
-          );
-        })}
-      </div>
-      <button className="business-primary" type="button" onClick={() => setBills((current) => [...current, { id: `expense-${Date.now()}`, name: "New expense", amount: "", due: "" }])}>
-        Add business expense
-      </button>
-    </div>
-  );
-}
-
-type CalendarItem = { date: string; title: string; kind: "due" | "follow" | "bill" };
-
-function calendarStamp(date: Date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
-
-function calendarDays(cursor: Date) {
-  const first = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
-  const start = new Date(first);
-  start.setDate(1 - first.getDay());
-  return Array.from({ length: 42 }, (_, index) => {
-    const day = new Date(start);
-    day.setDate(start.getDate() + index);
-    return day;
-  });
-}
-
-function icsText(value: string) {
-  return value.replace(/\\/g, "\\\\").replace(/\r?\n/g, "\\n").replace(/,/g, "\\,").replace(/;/g, "\\;");
-}
-
-function nextDate(stamp: string) {
-  const day = new Date(stamp + "T00:00:00");
-  day.setDate(day.getDate() + 1);
-  return calendarStamp(day).replace(/-/g, "");
-}
-
-function BusinessCalendar({ tasks, bills, mini = false, dropDate = "", pins = [], openPin = "", onPin }: { tasks: BusinessTask[]; bills: ParkBill[]; mini?: boolean; dropDate?: string; pins?: BoardNote[]; openPin?: string; onPin?: (id: string) => void }) {
-  const [cursor, setCursor] = useState(() => new Date());
-  const [note, setNote] = useState("");
-  const items = useMemo(() => {
-    const rows: CalendarItem[] = [];
-    for (const task of tasks) {
-      if (task.status === "Completed") continue;
-      if (task.dueDate) rows.push({ date: task.dueDate, title: task.title || "Task due", kind: "due" });
-      if (task.followUp) rows.push({ date: task.followUp, title: `${task.title || "Task"} follow-up`, kind: "follow" });
-    }
-    for (const bill of bills) {
-      if (bill.due) rows.push({ date: bill.due, title: `${bill.name} bill`, kind: "bill" });
-    }
-    return rows;
-  }, [tasks, bills]);
-  const days = calendarDays(cursor);
-  const today = calendarStamp(new Date());
-  const monthLabel = cursor.toLocaleDateString("en-US", { month: "long", year: "numeric" });
-
-  function syncGoogle() {
-    const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Magnolia Estates//Business Center//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH"];
-    items.forEach((item, index) => {
-      const start = item.date.replace(/-/g, "");
-      lines.push("BEGIN:VEVENT", `UID:magnolia-${item.kind}-${start}-${index}@magnolia`, `DTSTART;VALUE=DATE:${start}`, `DTEND;VALUE=DATE:${nextDate(item.date)}`, `SUMMARY:${icsText(item.title)}`, "END:VEVENT");
-    });
-    lines.push("END:VCALENDAR");
-    const url = URL.createObjectURL(new Blob([lines.join("\r\n")], { type: "text/calendar" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "magnolia-business.ics";
-    link.click();
-    URL.revokeObjectURL(url);
-    window.open("https://calendar.google.com/calendar/u/0/r/settings/export", "_blank", "noopener,noreferrer");
-    setNote(items.length ? `Downloaded ${items.length} date${items.length === 1 ? "" : "s"}. In the Google Calendar tab, choose Import and pick magnolia-business.ics.` : "Add a due date first, then sync.");
-  }
-
-  return (
-    <section className={mini ? "park-calendar is-mini" : "park-calendar"}>
-      <div className="park-calendar-head">
-        <div>
-          {mini ? null : <p className="eyebrow">CALENDAR</p>}
-          <h3>{monthLabel}</h3>
-        </div>
-        <div className="park-calendar-actions">
-          <button type="button" className="business-secondary" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))} aria-label="Previous month">‹</button>
-          <button type="button" className="business-secondary" onClick={() => setCursor(new Date())}>Today</button>
-          <button type="button" className="business-secondary" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))} aria-label="Next month">›</button>
-          {mini ? null : <button type="button" className="business-primary" onClick={syncGoogle}>Sync Google Calendar</button>}
-        </div>
-      </div>
-      {note ? <p className="park-calendar-note">{note}</p> : null}
-      <div className="park-calendar-week">{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => <span key={day}>{day}</span>)}</div>
-      <div className="park-calendar-grid">
-        {days.map((day) => {
-          const stamp = calendarStamp(day);
-          const here = items.filter((item) => item.date === stamp);
-          const outside = day.getMonth() !== cursor.getMonth();
-          return (
-            <div data-date={stamp} className={"park-day" + (outside ? " is-outside" : "") + (stamp === today ? " is-today" : "") + (dropDate === stamp ? " drop-ready" : "")} key={stamp + (outside ? "-x" : "")}>
-              <strong>{day.getDate()}</strong>
-              {pins.filter((note) => note.pin === `date:${stamp}`).map((note) => (
-                <span className="pin-wrap" key={note.id}>
-                  <button type="button" className="pin-mark" style={{ background: note.color || "#ffe56a" }} aria-label="Open sticky note" onClick={() => onPin?.(openPin === note.id ? "" : note.id)} />
-                  {openPin === note.id ? <span className="pin-pop" role="note">{note.text}</span> : null}
-                </span>
-              ))}
-              {here.slice(0, mini ? 1 : 3).map((item) => <em className={"cal-" + item.kind} key={item.kind + item.title}>{item.title}</em>)}
-              {here.length > (mini ? 1 : 3) ? <em className="cal-more">+{here.length - (mini ? 1 : 3)}</em> : null}
-            </div>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
 function Home() {
   const uploadRef = useRef<HTMLInputElement>(null);
   const backupRef = useRef<HTMLInputElement>(null);
@@ -2608,6 +1594,8 @@ function Home() {
   const [legendOn, setLegendOn] = useState(() => typeof window === "undefined" || window.matchMedia("(min-width: 901px)").matches);
   const [symbols, setSymbols] = useState(false);
   const [financeView, setFinanceView] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("view") === "heat");
+  const [rentRollOn, setRentRollOn] = useState(false);
+  const [rentRollMonth, setRentRollMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [financeMetric, setFinanceMetric] = useState<HeatMetric>("overall");
   const [dark, setDark] = useState(() => typeof window !== "undefined" && localStorage.getItem("magnolia-theme") === "dark");
   useEffect(() => {
@@ -2636,6 +1624,8 @@ function Home() {
   const [backupOpen, setBackupOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [approvalsOpen, setApprovalsOpen] = useState(false);
+  const [approvalFlash, setApprovalFlash] = useState("");
   const [nav, setNav] = useState(loadNav);
   const [maintTab, setMaintTab] = useState<"work" | "inventory">("work");
   const [versions, setVersions] = useState<{ id: string; saved: string; count: number }[] | null>(null);
@@ -2897,8 +1887,9 @@ function Home() {
         const here = lotsRef.current.find((item) => item.id === lot.id);
         const cleared = [here?.managerClearedAt, lot.managerClearedAt].filter(Boolean).sort().at(-1) || "";
         const request = lot.managerRequest;
-        if (request?.at && cleared && request.at <= cleared) return false;
-        return JSON.stringify(here?.managerRequest ?? null) !== JSON.stringify(request ?? null);
+        const managerChanged = Boolean(request?.at && !(cleared && request.at <= cleared) && JSON.stringify(here?.managerRequest ?? null) !== JSON.stringify(request ?? null));
+        const residentChanged = JSON.stringify(here?.residentRequest ?? null) !== JSON.stringify(lot.residentRequest ?? null);
+        return managerChanged || residentChanged;
       });
       seenRemote.current = remote.saved;
       if (!lines.length && !incomingAsk) {
@@ -2907,9 +1898,13 @@ function Home() {
       }
       if (incomingAsk) {
         applyRemote(remote, true);
-        const stamp = (remote.lots as Lot[]).map((lot) => lot.managerRequest?.at || "").join("|");
-        if (stamp && stamp !== heardAsk.current) {
+        const stamp = (remote.lots as Lot[]).map((lot) => `${lot.managerRequest?.at || ""}|${lot.residentRequest?.at || ""}`).filter((item) => item !== "|").join(",");
+        if (heardAsk.current === "") heardAsk.current = stamp;
+        else if (stamp && stamp !== heardAsk.current) {
           heardAsk.current = stamp;
+          setApprovalFlash("A change is waiting for approval.");
+          setSettingsOpen(true);
+          setApprovalsOpen(true);
           void playNotice("ok");
         }
         return;
@@ -2928,24 +1923,31 @@ function Home() {
 
   function saveNow() {
     setDataOpen(false);
+    setBackupOpen(false);
     reportSync("saving");
     setHardState("saving");
-    const book = masterPayload(lotsRef.current, lotsRef.current.map((lot) => lot.id));
+    const shown = manager
+      ? lotsRef.current.map((lot) => (lot.managerRequest?.patch ? { ...lot, ...lot.managerRequest.patch, id: lot.id, managerRequest: null } : lot))
+      : lotsRef.current;
+    const book = masterPayload(shown, shown.map((lot) => lot.id));
     const seq = editSeq.current;
     markOwnSave(book.saved);
     localSaved.current = book.saved;
     seenRemote.current = book.saved;
     dirtyRef.current = false;
-    void tryTwice(() => writeMaster({ data: { ...book, replace: true, role: "landlord", actor: landlordName || "Landlord" } })).then((result) => {
+    void tryTwice(() => writeMaster({ data: { ...book, replace: true, role: "landlord", actor: manager ? managerName || "Manager" : landlordName || "Landlord" } })).then((result) => {
       if (editSeq.current !== seq) return;
       localSaved.current = book.saved;
       seenRemote.current = book.saved;
       sessionChanged.clear();
+      lotsRef.current = shown;
+      setLots(shown);
+      rememberLots(shown, book.saved);
       reportSync("synced");
       setHardState("saved");
       setHardAt(new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }));
       setDataVersion(book.saved);
-      setQbNote(result?.where === "shared" ? "Saved to the shared copy." : "Saved on this computer only.");
+      setQbNote(result?.where === "shared" ? "Saved. This is now the master copy." : "Saved on this computer. It is the master until you sync.");
     }).catch((err) => {
       if (editSeq.current === seq) dirtyRef.current = true;
       reportSync("offline");
@@ -2962,10 +1964,11 @@ function Home() {
     const clashes: string[] = [];
     const keptRequest = (local: Lot, remote: Lot) => {
       const cleared = [local.managerClearedAt, remote.managerClearedAt].filter(Boolean).sort().at(-1) || "";
-      const request = remote.managerRequest ?? null;
-      if (request?.at && cleared && request.at <= cleared) return null;
-      if (!request && local.managerRequest?.at && cleared && local.managerRequest.at <= cleared) return null;
-      return request;
+      const live = (ask: Lot["managerRequest"]) => (ask?.at && (!cleared || ask.at > cleared) ? ask : null);
+      const localAsk = live(local.managerRequest);
+      const remoteAsk = live(remote.managerRequest ?? null);
+      if (manager) return localAsk ?? remoteAsk;
+      return remoteAsk;
     };
     const next = lotsRef.current.map((lot) => {
       const remote = byId.get(lot.id);
@@ -3073,6 +2076,68 @@ function Home() {
     });
   }
 
+  function decideManager(lot: Lot, approved: boolean) {
+    const ask = lot.managerRequest;
+    if (!ask) return;
+    const at = ask.at || new Date().toISOString();
+    saveLot(approved ? { ...lot, ...ask.patch, managerRequest: null, managerClearedAt: at } : { ...lot, managerRequest: null, managerClearedAt: at });
+    window.setTimeout(() => commitLots(), 0);
+  }
+
+  function decideResident(lot: Lot, approved: boolean) {
+    const ask = lot.residentRequest;
+    if (!ask) return;
+    if (!approved) {
+      saveLot({ ...lot, residentRequest: null });
+      window.setTimeout(() => commitLots(), 0);
+      return;
+    }
+    const guests = [...(lot.guests ?? [])];
+    if (ask.guestCard) {
+      if (guests[0]) guests[0] = { ...guests[0], card: ask.guestCard };
+      else guests.push({ ...blankGuest(), card: ask.guestCard });
+    }
+    saveLot({
+      ...lot,
+      name: ask.name || lot.name,
+      phone: ask.phone || lot.phone,
+      email: ask.email || lot.email,
+      homeYear: ask.homeYear ?? lot.homeYear,
+      homeMake: ask.homeMake ?? lot.homeMake,
+      homeModel: ask.homeModel ?? lot.homeModel,
+      homeWidth: ask.homeWidth ?? lot.homeWidth,
+      homeLength: ask.homeLength ?? lot.homeLength,
+      homeWide: ask.homeWide === "Single Wide" || ask.homeWide === "Double Wide" ? ask.homeWide : lot.homeWide,
+      guests,
+      guest: guests.length ? String(Math.min(guests.length, 5)) : lot.guest,
+      residentRequest: null,
+    });
+    window.setTimeout(() => commitLots(), 0);
+  }
+
+  const pendingApprovals = useMemo(() => {
+    const rows: { id: string; who: string; title: string; detail: string; kind: "manager" | "resident" }[] = [];
+    for (const lot of lots) {
+      const ask = lot.managerRequest;
+      if (ask?.patch && Object.keys(ask.patch).length && !(lot.managerClearedAt && ask.at && ask.at <= lot.managerClearedAt)) {
+        const detail = Object.entries(ask.patch).slice(0, 4).map(([key, value]) => `${key}: ${typeof value === "string" || typeof value === "number" ? String(value) || "—" : "updated"}`).join(" · ");
+        rows.push({ id: lot.id, who: ask.by || "Manager", title: `Lot ${lot.lot} · ${lot.address} ${lot.street}`, detail, kind: "manager" });
+      }
+      if (lot.residentRequest) {
+        const req = lot.residentRequest;
+        rows.push({ id: `${lot.id}-resident`, who: req.name || "Resident", title: `Lot ${lot.lot} · ${lot.address} ${lot.street}`, detail: [req.phone, req.email].filter(Boolean).join(" · ") || "Personal details", kind: "resident" });
+      }
+    }
+    return rows;
+  }, [lots]);
+
+  useEffect(() => {
+    if (pendingApprovals.length === 0) {
+      setApprovalsOpen(false);
+      setApprovalFlash("");
+    }
+  }, [pendingApprovals.length]);
+
   function undoLot() {
     const prev = undoRef.current.pop();
     setCanUndo(undoRef.current.length > 0);
@@ -3110,7 +2175,7 @@ function Home() {
       if (editSeq.current !== seq) return;
       sessionChanged.clear();
       setSavedLot(selected ?? "");
-      if (manager) setQbNote("Sent to the landlord for approval.");
+      if (manager) setQbNote("Waiting on the landlord. Not on the hard copy yet.");
     }).catch(() => {
       if (editSeq.current === seq) dirtyRef.current = true;
       setQbNote("No connection. That change is still on this screen.");
@@ -3223,6 +2288,29 @@ function Home() {
     });
   }
 
+  function toggleRentRoll(id: string) {
+    const stored = lotsRef.current.find((item) => item.id === id);
+    if (!stored) return;
+    const lot = stored.managerRequest?.patch ? { ...stored, ...stored.managerRequest.patch, id: stored.id } : stored;
+    const rolls = { ...(lot.rentRolls ?? {}) };
+    const mark = rolls[rentRollMonth];
+    if (!mark) rolls[rentRollMonth] = new Date().toISOString();
+    else if (mark !== "no") rolls[rentRollMonth] = "no";
+    else delete rolls[rentRollMonth];
+    saveLot({ ...lot, rentRolls: rolls });
+  }
+
+  const rentRollMonths = useMemo(() => {
+    const found = new Set<string>();
+    const now = new Date();
+    for (let i = 0; i < 12; i++) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      found.add(d.toISOString().slice(0, 7));
+    }
+    for (const lot of lots) for (const month of Object.keys(lot.rentRolls ?? {})) found.add(month);
+    return [...found].sort().reverse();
+  }, [lots]);
+
   useEffect(() => {
     if (!residentId) return;
     setView("map");
@@ -3302,9 +2390,33 @@ function Home() {
   const narrowed = query.trim() !== "" || filter.length > 0;
 
   useEffect(() => {
-    if (!mapsOpen) return;
+    if (!mapsOpen && !rentRollOn) return;
     setSeenMaps([1, 2, 3]);
-  }, [mapsOpen]);
+  }, [mapsOpen, rentRollOn]);
+
+  useEffect(() => {
+    if (!rentRollOn) return;
+    let active = true;
+    void (async () => {
+      const book = (await officeBook()) ?? (await sharedBook());
+      if (!active || !book?.lots?.length) return;
+      const byId = new Map((book.lots as Lot[]).map((lot) => [lot.id, lot]));
+      setLots((current) => {
+        const next = current.map((lot) => {
+          const remote = byId.get(lot.id);
+          if (!remote?.rentRolls || !Object.keys(remote.rentRolls).length) return lot;
+          return { ...lot, rentRolls: { ...(lot.rentRolls ?? {}), ...remote.rentRolls } };
+        });
+        lotsRef.current = next;
+        return next;
+      });
+      const marked = (book.lots as Lot[]).filter((lot) => lot.rentRolls && Object.keys(lot.rentRolls).length).length;
+      setQbNote(marked ? `Rent roll loaded from the hard copy. ${marked} lot${marked === 1 ? "" : "s"} marked.` : "Hard copy has no rent roll marks yet. Click a lot to mark it, then Save.");
+      setHardState("loaded");
+      setHardAt(new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }));
+    })();
+    return () => { active = false; };
+  }, [rentRollOn]);
 
   useEffect(() => {
     if (!main || view !== "map") return;
@@ -3379,16 +2491,13 @@ function Home() {
           </div>
         </div>
       ) : null}
-      {showMoney ? (() => {
-        const ask = lots.filter((item) => item.managerRequest?.patch && Object.keys(item.managerRequest.patch).length).sort((a, b) => (b.managerRequest?.at || "").localeCompare(a.managerRequest?.at || ""))[0];
-        if (!ask?.managerRequest) return null;
-        const clear = (approved: boolean) => {
-          const at = ask.managerRequest?.at || new Date().toISOString();
-          saveLot(approved ? { ...ask, ...ask.managerRequest!.patch, managerRequest: null, managerClearedAt: at } : { ...ask, managerRequest: null, managerClearedAt: at });
-          window.setTimeout(() => commitLots(), 0);
-        };
-        return <ManagerChangePopup lot={ask} onApprove={() => clear(true)} onDeny={() => clear(false)} />;
-      })() : null}
+      {showMoney && approvalFlash ? (
+        <div className="approval-toast" role="status">
+          <p>{approvalFlash}</p>
+          <button type="button" className="business-primary" onClick={() => { setSettingsOpen(true); setApprovalsOpen(true); setApprovalFlash(""); }}>Review</button>
+          <button type="button" className="business-secondary" onClick={() => setApprovalFlash("")}>Dismiss</button>
+        </div>
+      ) : null}
       <svg className="icon-defs" width="0" height="0" aria-hidden="true">
         <defs>
           <pattern id="maintStripes" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -3662,8 +2771,8 @@ function Home() {
             </>
           )}
           <div className="map-slot settings-slot">
-            <button className="tab" type="button" aria-expanded={settingsOpen} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setNavOpen(false); setBackupOpen(false); setSettingsOpen((open) => !open); }}>
-              Settings ▾
+            <button className={pendingApprovals.length ? "tab has-pending" : "tab"} type="button" aria-expanded={settingsOpen} onClick={() => { setMapsOpen(false); setFiltersOpen(false); setDataOpen(false); setNavOpen(false); setBackupOpen(false); setSettingsOpen((open) => !open); }}>
+              Settings{showMoney && pendingApprovals.length ? ` ${pendingApprovals.length}` : ""} ▾
             </button>
             {settingsOpen ? (
               <div className="map-drop nav-drop" role="menu">
@@ -3694,6 +2803,32 @@ function Home() {
                         <button type="button" className="btn-sync" onClick={() => { syncNow(); setBackupOpen(false); setSettingsOpen(false); }} disabled={hardState === "saving"}>{hardState === "saving" ? "Loading…" : "Sync"}</button>
                         <p className="sync-status">{hardState === "saved" ? `Hard copy saved ${hardAt}` : hardState === "loaded" ? `Hard copy loaded ${hardAt}` : hardState === "failed" ? (qbNote || "Hard copy failed") : syncState === "synced" ? "Synced to the office computer." : syncState === "offline" ? "Saved on this device." : "Save writes the hard copy. Sync pulls it."}</p>
                       </>
+                    ) : null}
+                  </>
+                ) : null}
+                {showMoney ? (
+                  <>
+                    <button type="button" className={pendingApprovals.length ? "approval-bell has-pending" : "approval-bell"} onClick={() => { setApprovalsOpen((open) => !open); setApprovalFlash(""); }}>
+                      Approvals{pendingApprovals.length ? ` ${pendingApprovals.length}` : ""}
+                    </button>
+                    {approvalsOpen ? (
+                      <div className="approval-drop">
+                        {pendingApprovals.length === 0 ? <p className="quiet">Nothing waiting.</p> : pendingApprovals.map((row) => {
+                          const lot = lots.find((item) => item.id === row.id.replace(/-resident$/, ""));
+                          if (!lot) return null;
+                          return (
+                            <article key={row.id} className="approval-row">
+                              <p className="pet-title">{row.kind === "manager" ? "Manager" : "Resident"} · {row.who}</p>
+                              <strong>{row.title}</strong>
+                              <small>{row.detail}</small>
+                              <div className="plant-row">
+                                <button type="button" className="business-primary" onClick={() => row.kind === "manager" ? decideManager(lot, true) : decideResident(lot, true)}>Approve</button>
+                                <button type="button" className="business-secondary" onClick={() => row.kind === "manager" ? decideManager(lot, false) : decideResident(lot, false)}>Deny</button>
+                              </div>
+                            </article>
+                          );
+                        })}
+                      </div>
                     ) : null}
                   </>
                 ) : null}
@@ -4016,7 +3151,7 @@ function Home() {
               />
             </>
           ) : main ? (
-            <div className="map-stack">
+            <div className={rentRollOn ? "map-stack rent-roll-on" : "map-stack"}>
               {([1, 2, 3] as const).map((id) => (
                 <section key={id} id={`map-${id}`} className="map-block">
                   <div className="map-head">
@@ -4030,8 +3165,20 @@ function Home() {
                       ) : null}
                     </div>
                     <div className="map-head-actions">
+                      {showMoney || manager ? (
+                        <>
+                          {rentRollOn ? (
+                            <select className="rent-roll-select" value={rentRollMonth} onChange={(e) => setRentRollMonth(e.target.value)} aria-label="Rent roll month">
+                              {rentRollMonths.map((month) => <option key={month} value={month}>{new Date(`${month}-02`).toLocaleString("en-US", { month: "short", year: "numeric" })}</option>)}
+                            </select>
+                          ) : null}
+                          <button className={rentRollOn ? "print-map is-on" : "print-map"} type="button" aria-pressed={rentRollOn} onClick={() => { setRentRollOn((on) => !on); setFinanceView(false); }}>
+                            Rent roll
+                          </button>
+                        </>
+                      ) : null}
                       {showMoney ? (
-                        <button className={financeView ? "print-map is-on" : "print-map"} type="button" aria-pressed={financeView} onClick={() => setFinanceView((on) => !on)}>
+                        <button className={financeView ? "print-map is-on" : "print-map"} type="button" aria-pressed={financeView} onClick={() => { setFinanceView((on) => !on); setRentRollOn(false); }}>
                           {financeView ? "Map" : "Financial"}
                         </button>
                       ) : null}
@@ -4040,7 +3187,7 @@ function Home() {
                       </button>
                     </div>
                   </div>
-                  <PlatMap sheet={id} query={residentId || vendorId ? "" : query} filter={residentId || vendorId ? [] : filter} selected={vendorId ? null : selected} lots={seenMaps.includes(id) ? sheetLots[id] : EMPTY_LOTS} heat={financePaint} symbols={residentId || vendorId ? false : symbols} hideNames={false} onlyNameId={residentId ?? ""} plain={Boolean(vendorId)} stickyIds={stickyIds} onSelect={vendorId ? () => {} : choose} onCamera={residentId || vendorId ? undefined : () => openDevice("office")} onPlantCamera={residentId || vendorId ? undefined : () => openDevice("plant")} onAlarm={residentId || vendorId ? undefined : () => openDevice("alarm")} alarmOn={alarmOn} />
+                  <PlatMap key={`${id}-${rentRollOn ? rentRollMonth : "map"}`} sheet={id} query={residentId || vendorId ? "" : query} filter={residentId || vendorId ? [] : filter} selected={vendorId ? null : selected} lots={sheetLots[id]} heat={financePaint} symbols={residentId || vendorId ? false : symbols} hideNames={false} onlyNameId={residentId ?? ""} plain={Boolean(vendorId)} stickyIds={stickyIds} rentRoll={rentRollOn ? rentRollMonth : ""} onSelect={vendorId ? () => {} : rentRollOn ? toggleRentRoll : choose} onCamera={residentId || vendorId ? undefined : () => openDevice("office")} onPlantCamera={residentId || vendorId ? undefined : () => openDevice("plant")} onAlarm={residentId || vendorId ? undefined : () => openDevice("alarm")} alarmOn={alarmOn} />
                 </section>
               ))}
             </div>
@@ -4057,8 +3204,20 @@ function Home() {
                   ) : null}
                 </div>
                 <div className="map-head-actions">
+                  {showMoney || manager ? (
+                    <>
+                      {rentRollOn ? (
+                        <select className="rent-roll-select" value={rentRollMonth} onChange={(e) => setRentRollMonth(e.target.value)} aria-label="Rent roll month">
+                          {rentRollMonths.map((month) => <option key={month} value={month}>{new Date(`${month}-02`).toLocaleString("en-US", { month: "short", year: "numeric" })}</option>)}
+                        </select>
+                      ) : null}
+                      <button className={rentRollOn ? "print-map is-on" : "print-map"} type="button" aria-pressed={rentRollOn} onClick={() => { setRentRollOn((on) => !on); setFinanceView(false); }}>
+                        Rent roll
+                      </button>
+                    </>
+                  ) : null}
                   {showMoney ? (
-                    <button className={financeView ? "print-map is-on" : "print-map"} type="button" aria-pressed={financeView} onClick={() => setFinanceView((on) => !on)}>
+                    <button className={financeView ? "print-map is-on" : "print-map"} type="button" aria-pressed={financeView} onClick={() => { setFinanceView((on) => !on); setRentRollOn(false); }}>
                       {financeView ? "Map" : "Financial"}
                     </button>
                   ) : null}
@@ -4069,7 +3228,7 @@ function Home() {
               </div>
               <div className="map-stage">
                 <div className="map-scaler">
-                  <PlatMap sheet={sheet} query={residentId || vendorId ? "" : query} filter={residentId || vendorId ? [] : filter} selected={vendorId ? null : selected} lots={shownLots} heat={financePaint} symbols={residentId || vendorId ? false : symbols} hideNames={false} onlyNameId={residentId ?? ""} plain={Boolean(vendorId)} stickyIds={stickyIds} onSelect={vendorId ? () => {} : choose} onCamera={residentId || vendorId ? undefined : () => openDevice("office")} onPlantCamera={residentId || vendorId ? undefined : () => openDevice("plant")} onAlarm={residentId || vendorId ? undefined : () => openDevice("alarm")} alarmOn={alarmOn} />
+                  <PlatMap sheet={sheet} query={residentId || vendorId ? "" : query} filter={residentId || vendorId ? [] : filter} selected={vendorId ? null : selected} lots={shownLots} heat={financePaint} symbols={residentId || vendorId ? false : symbols} hideNames={false} onlyNameId={residentId ?? ""} plain={Boolean(vendorId)} stickyIds={stickyIds} rentRoll={rentRollOn ? rentRollMonth : ""} onSelect={vendorId ? () => {} : rentRollOn ? toggleRentRoll : choose} onCamera={residentId || vendorId ? undefined : () => openDevice("office")} onPlantCamera={residentId || vendorId ? undefined : () => openDevice("plant")} onAlarm={residentId || vendorId ? undefined : () => openDevice("alarm")} alarmOn={alarmOn} />
                 </div>
               </div>
               <button
@@ -4135,569 +3294,6 @@ function Home() {
         Data version {dataVersion ? new Date(dataVersion).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : "not saved yet"}
       </footer>
     </main>
-  );
-}
-
-type RegisterCol =
-  | { label: string; kind: "field"; field: keyof Lot }
-  | { label: string; kind: "check"; field: "fridge" | "stove" | "washer" | "dryer" | "microwave" }
-  | { label: string; kind: "homeIns" }
-  | { label: string; kind: "insShare" }
-  | { label: string; kind: "lotShare" }
-  | { label: string; kind: "sewerShare" }
-  | { label: string; kind: "waterShare" }
-  | { label: string; kind: "garbageShare" }
-  | { label: string; kind: "homeInsDate" }
-  | { label: string; kind: "emptyCheck"; field: "readyPower" | "readyClean" | "readyInspected" }
-  | { label: string; kind: "zillow" }
-  | { label: string; kind: "zillowUrl" }
-  | { label: string; kind: "homeWide" }
-  | { label: string; kind: "first" }
-  | { label: string; kind: "last" }
-  | { label: string; kind: "status" }
-  | { label: string; kind: "mow" }
-  | { label: string; kind: "roofReplace" }
-  | { label: string; kind: "dogs" }
-  | { label: string; kind: "cats" }
-  | { label: string; kind: "wiring" };
-
-const REGISTER_COLUMNS: RegisterCol[] = [
-  { label: "Lot", kind: "field", field: "lot" },
-  { label: "Address", kind: "field", field: "address" },
-  { label: "Street", kind: "field", field: "street" },
-  { label: "Name(s)", kind: "field", field: "name" },
-  { label: "First name", kind: "first" },
-  { label: "Last name", kind: "last" },
-  { label: "Issues", kind: "field", field: "issues" },
-  { label: "Status", kind: "status" },
-  { label: "Maintenance", kind: "field", field: "maintenance" },
-  { label: "Renter/Owner", kind: "field", field: "renter" },
-  { label: "Rental Amount", kind: "field", field: "rent" },
-  { label: "Lot rent", kind: "field", field: "lotRent" },
-  { label: "Home rent", kind: "field", field: "homeRent" },
-  { label: "08/2026", kind: "field", field: "rentInc2026" },
-  { label: "08/2027", kind: "field", field: "rentInc2027" },
-  { label: "Move-in", kind: "field", field: "moveIn" },
-  { label: "Rent due", kind: "field", field: "rentDue" },
-  { label: "Deposit", kind: "field", field: "deposit" },
-  { label: "Balance", kind: "field", field: "balance" },
-  { label: "Notice date", kind: "field", field: "noticeDate" },
-  { label: "Notice note", kind: "field", field: "noticeNote" },
-  { label: "Lease end", kind: "field", field: "leaseEnd" },
-  { label: "Emergency name", kind: "field", field: "emergencyName" },
-  { label: "Emergency phone", kind: "field", field: "emergencyPhone" },
-  { label: "Court date", kind: "field", field: "courtDate" },
-  { label: "Court note", kind: "field", field: "courtNote" },
-  { label: "Waiting name", kind: "field", field: "waitName" },
-  { label: "Waiting phone", kind: "field", field: "waitPhone" },
-  { label: "Key", kind: "field", field: "key" },
-  { label: "Phone Number", kind: "field", field: "phone" },
-  { label: "Email", kind: "field", field: "email" },
-  { label: "MOW", kind: "mow" },
-  { label: "Late Rent", kind: "field", field: "lateRent" },
-  { label: "Bounced Check", kind: "field", field: "bouncedCheck" },
-  { label: "Guest", kind: "field", field: "guest" },
-  { label: "Vehicle", kind: "field", field: "vehicle" },
-  { label: "A/C Filter", kind: "field", field: "acFilter" },
-  { label: "A/C Cleaning", kind: "field", field: "acCleaning" },
-  { label: "A/C Service", kind: "field", field: "acService" },
-  { label: "Roof age", kind: "field", field: "roofAge" },
-  { label: "Roof material", kind: "field", field: "roofMaterial" },
-  { label: "Roof installed", kind: "field", field: "roofInstalled" },
-  { label: "Roof needs replaced", kind: "roofReplace" },
-  { label: "Exterior Pressure Wash", kind: "field", field: "pressureWash" },
-  { label: "Violations", kind: "field", field: "violations" },
-  { label: "Refrigerator", kind: "check", field: "fridge" },
-  { label: "Stove", kind: "check", field: "stove" },
-  { label: "Washer", kind: "check", field: "washer" },
-  { label: "Dryer", kind: "check", field: "dryer" },
-  { label: "Microwave", kind: "check", field: "microwave" },
-  { label: "Dogs", kind: "dogs" },
-  { label: "Cats", kind: "cats" },
-  { label: "Home wiring insurance", kind: "wiring" },
-  { label: "Home insurance", kind: "homeIns" },
-  { label: "Yearly insurance cost", kind: "insShare" },
-  { label: "Yearly taxes", kind: "lotShare" },
-  { label: "Yearly sewer", kind: "sewerShare" },
-  { label: "Yearly water", kind: "waterShare" },
-  { label: "Yearly garbage", kind: "garbageShare" },
-  { label: "Insurance expires", kind: "homeInsDate" },
-  { label: "Power on", kind: "emptyCheck", field: "readyPower" },
-  { label: "Cleaned", kind: "emptyCheck", field: "readyClean" },
-  { label: "Inspected", kind: "emptyCheck", field: "readyInspected" },
-  { label: "Listed on Zillow", kind: "zillow" },
-  { label: "Zillow link", kind: "zillowUrl" },
-  { label: "Year", kind: "field", field: "homeYear" },
-  { label: "Make", kind: "field", field: "homeMake" },
-  { label: "Model", kind: "field", field: "homeModel" },
-  { label: "Width", kind: "field", field: "homeWidth" },
-  { label: "Length", kind: "field", field: "homeLength" },
-  { label: "Single or double", kind: "homeWide" },
-  { label: "Inspection date", kind: "field", field: "inspectionDate" },
-  { label: "Inspection notes", kind: "field", field: "inspectionNotes" },
-];
-
-const SHORT_COLUMNS: RegisterCol[] = [
-  { label: "Lot", kind: "field", field: "lot" },
-  { label: "Address", kind: "field", field: "address" },
-  { label: "Street", kind: "field", field: "street" },
-  { label: "Name", kind: "field", field: "name" },
-  { label: "MOW", kind: "mow" },
-  { label: "Rent", kind: "field", field: "rent" },
-  { label: "Notes", kind: "field", field: "issues" },
-];
-
-const HOME_COLUMNS: RegisterCol[] = [
-  { label: "Lot", kind: "field", field: "lot" },
-  { label: "Address", kind: "field", field: "address" },
-  { label: "Street", kind: "field", field: "street" },
-  { label: "Name(s)", kind: "field", field: "name" },
-  { label: "Year", kind: "field", field: "homeYear" },
-  { label: "Make", kind: "field", field: "homeMake" },
-  { label: "Model", kind: "field", field: "homeModel" },
-  { label: "Width", kind: "field", field: "homeWidth" },
-  { label: "Length", kind: "field", field: "homeLength" },
-  { label: "Single or double", kind: "homeWide" },
-];
-
-function lotCostShares(lots: Lot[]) {
-  return splitPool(lots, 30000);
-}
-
-function insuranceShares(lots: Lot[]) {
-  return splitPool(
-    lots.filter((lot) => lot.homeIns === "Yes"),
-    7000,
-  );
-}
-
-function splitPool(lots: Lot[], dollars: number) {
-  const shares = new Map<string, number>();
-  if (!lots.length) return shares;
-  const cents = dollars * 100;
-  const base = Math.floor(cents / lots.length);
-  let extra = cents - base * lots.length;
-  for (const lot of lots) {
-    const share = base + (extra > 0 ? 1 : 0);
-    if (extra > 0) extra -= 1;
-    shares.set(lot.id, share / 100);
-  }
-  return shares;
-}
-
-function sewerShares(lots: Lot[]) {
-  return splitPool(lots, 30000);
-}
-
-function waterShares(lots: Lot[]) {
-  return splitPool(lots, 30000);
-}
-
-function garbageShares(lots: Lot[]) {
-  return splitPool(lots, 30000);
-}
-
-function registerText(item: Lot, col: RegisterCol): string {
-  if (col.kind === "check") {
-    const raw = String(item[col.field] ?? "").trim().toLowerCase();
-    return raw !== "" && raw !== "no" ? "Yes" : "";
-  }
-  if (col.kind === "status") return item.status;
-  if (col.kind === "mow") return item.noMow === "Owe" || item.noMow === "NO-OWE" ? "Owe-Mow" : item.noMow === "Yes" || item.noMow === "No" || item.noMow === "Owe-Mow" || item.noMow === "Unmowed" ? item.noMow : "";
-  if (col.kind === "first" || col.kind === "last") {
-    const parts = nameParts(item.name);
-    return col.kind === "first" ? parts.first : parts.last;
-  }
-  if (col.kind === "dogs" || col.kind === "cats") {
-    const value = item[col.kind];
-    return value === "1" || value === "2" ? value : "";
-  }
-  if (col.kind === "homeIns" || col.kind === "homeInsDate") {
-    if (!isRenterLot(item)) return "—";
-    if (col.kind === "homeInsDate") return item.homeInsDate ?? "";
-    return item.homeIns === "Yes" || item.homeIns === "No" ? item.homeIns : "";
-  }
-  if (col.kind === "emptyCheck" || col.kind === "zillow" || col.kind === "zillowUrl") {
-    if (item.status !== "Empty") return "—";
-    if (col.kind === "emptyCheck") return item[col.field] === "Yes" ? "Yes" : "";
-    if (col.kind === "zillow") return item.zillow === "Yes" || item.zillow === "No" ? item.zillow : "";
-    return item.zillowUrl ?? "";
-  }
-  if (col.kind === "roofReplace") return item.roofReplace === "Yes" || item.roofReplace === "No" ? item.roofReplace : "";
-  if (col.kind === "wiring") return item.wiring === "Yes" || item.wiring === "No" ? item.wiring : "";
-  if (col.kind === "homeWide") return item.homeWide === "Single Wide" || item.homeWide === "Double Wide" ? item.homeWide : "";
-  if (col.kind === "field") {
-    const raw = item[col.field];
-    if (typeof raw !== "string") return "";
-    if (col.field === "phone" || col.field === "emergencyPhone" || col.field === "waitPhone") return formatPhone(raw);
-    return raw;
-  }
-  return "";
-}
-
-const RegisterCell = memo(function RegisterCell({
-  item,
-  col,
-  onSave,
-  live,
-}: {
-  item: Lot;
-  col: RegisterCol;
-  onSave: (next: Lot) => void;
-  live: boolean;
-}) {
-  if (!live) return <td>{registerText(item, col)}</td>;
-  const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
-  if (col.kind === "check") {
-    const raw = String(item[col.field] ?? "").trim().toLowerCase();
-    const on = raw !== "" && raw !== "no";
-    return (
-      <td onClick={stop}>
-        <input
-          type="checkbox"
-          checked={on}
-          onChange={(e) => onSave({ ...item, [col.field]: e.target.checked ? "Yes" : "" })}
-        />
-      </td>
-    );
-  }
-  if (col.kind === "status") {
-    return (
-      <td onClick={stop}>
-        <select
-          className="cell-edit"
-          value={item.status}
-          onChange={(e) => {
-            const status: LotStatus =
-              e.target.value === "Empty" || e.target.value === "Open" || e.target.value === "Eviction"
-                ? e.target.value
-                : "Occupied";
-            onSave({ ...item, status });
-          }}
-        >
-          <option>Occupied</option>
-          <option>Empty</option>
-          <option>Open</option>
-          <option>Eviction</option>
-        </select>
-      </td>
-    );
-  }
-  if (col.kind === "mow") {
-    return (
-      <td onClick={stop}>
-        <select
-          className="cell-edit"
-          value={item.noMow === "Yes" || item.noMow === "No" || item.noMow === "Owe-Mow" || item.noMow === "Owe" || item.noMow === "NO-OWE" || item.noMow === "Unmowed" ? (item.noMow === "Owe" || item.noMow === "NO-OWE" ? "Owe-Mow" : item.noMow) : ""}
-          onChange={(e) => {
-            const noMow = e.target.value;
-            const owed = Number((item.mowCost ?? "").replace(/[$,\s]/g, ""));
-            onSave({ ...item, noMow: Number.isFinite(owed) && owed > 72 ? "Owe-Mow" : noMow });
-          }}
-        >
-          <option value="">—</option>
-          <option>Yes</option>
-          <option>No</option>
-          <option>Owe-Mow</option>
-          <option>Unmowed</option>
-        </select>
-      </td>
-    );
-  }
-  if (col.kind === "roofReplace") {
-    const value = item.roofReplace === "Yes" || item.roofReplace === "No" ? item.roofReplace : "";
-    return (
-      <td onClick={stop}>
-        <select className="cell-edit" value={value} onChange={(e) => onSave({ ...item, roofReplace: e.target.value })}>
-          <option value="">—</option>
-          <option>Yes</option>
-          <option>No</option>
-        </select>
-      </td>
-    );
-  }
-  if (col.kind === "wiring") {
-    const value = item.wiring === "Yes" || item.wiring === "No" ? item.wiring : "";
-    return (
-      <td onClick={stop}>
-        <select className="cell-edit" value={value} onChange={(e) => onSave({ ...item, wiring: e.target.value })}>
-          <option value="">—</option>
-          <option>Yes</option>
-          <option>No</option>
-        </select>
-      </td>
-    );
-  }
-  if (col.kind === "homeIns" || col.kind === "homeInsDate") {
-    if (!isRenterLot(item)) return <td onClick={stop}>—</td>;
-    if (col.kind === "homeInsDate") {
-      return (
-        <td onClick={stop}>
-          <input
-            className="cell-edit"
-            type="date"
-            value={item.homeInsDate ?? ""}
-            onChange={(e) => onSave({ ...item, homeInsDate: e.target.value })}
-          />
-        </td>
-      );
-    }
-    const value = item.homeIns === "Yes" || item.homeIns === "No" ? item.homeIns : "";
-    return (
-      <td onClick={stop}>
-        <select className="cell-edit" value={value} onChange={(e) => onSave({ ...item, homeIns: e.target.value })}>
-          <option value="">—</option>
-          <option>Yes</option>
-          <option>No</option>
-        </select>
-      </td>
-    );
-  }
-  if (col.kind === "emptyCheck" || col.kind === "zillow" || col.kind === "zillowUrl") {
-    if (item.status !== "Empty") return <td onClick={stop}>—</td>;
-    if (col.kind === "emptyCheck") {
-      const on = item[col.field] === "Yes";
-      return (
-        <td onClick={stop}>
-          <input type="checkbox" checked={on} onChange={(e) => onSave({ ...item, [col.field]: e.target.checked ? "Yes" : "" })} />
-        </td>
-      );
-    }
-    if (col.kind === "zillow") {
-      const value = item.zillow === "Yes" || item.zillow === "No" ? item.zillow : "";
-      return (
-        <td onClick={stop}>
-          <select className="cell-edit" value={value} onChange={(e) => onSave({ ...item, zillow: e.target.value })}>
-            <option value="">—</option>
-            <option>Yes</option>
-            <option>No</option>
-          </select>
-        </td>
-      );
-    }
-    return (
-      <td onClick={stop}>
-        <input className="cell-edit" value={item.zillowUrl ?? ""} onChange={(e) => onSave({ ...item, zillowUrl: e.target.value })} />
-      </td>
-    );
-  }
-  if (col.kind === "dogs" || col.kind === "cats") {
-    const value = item[col.kind] === "1" || item[col.kind] === "2" ? item[col.kind] : "";
-    return (
-      <td onClick={stop}>
-        <select className="cell-edit" value={value} onChange={(e) => onSave({ ...item, [col.kind]: e.target.value })}>
-          <option value="">—</option>
-          <option value="1">1</option>
-          <option value="2">2</option>
-        </select>
-      </td>
-    );
-  }
-  if (col.kind === "first" || col.kind === "last") {
-    const parts = nameParts(item.name);
-    const value = col.kind === "first" ? parts.first : parts.last;
-    return (
-      <td onClick={stop}>
-        <input
-          className="cell-edit"
-          value={value}
-          onChange={(e) =>
-            onSave({
-              ...item,
-              name: col.kind === "first" ? joinName(parts.last, e.target.value) : joinName(e.target.value, parts.first),
-            })
-          }
-        />
-      </td>
-    );
-  }
-  if (col.kind === "homeWide") {
-    const value = item.homeWide === "Single Wide" || item.homeWide === "Double Wide" ? item.homeWide : "";
-    return (
-      <td onClick={stop}>
-        <select className="cell-edit" value={value} onChange={(e) => onSave({ ...item, homeWide: e.target.value })}>
-          <option value="">—</option>
-          <option>Single Wide</option>
-          <option>Double Wide</option>
-        </select>
-      </td>
-    );
-  }
-  if (col.kind === "field" && col.field === "renter") {
-    const value = ["Renter", "Owner", "Rent-to-Own"].includes(item.renter) ? item.renter : "";
-    return (
-      <td onClick={stop}>
-        <select className="cell-edit" value={value} onChange={(e) => onSave({ ...item, renter: e.target.value })}>
-          <option value="">—</option>
-          <option>Renter</option>
-          <option>Owner</option>
-          <option>Rent-to-Own</option>
-        </select>
-      </td>
-    );
-  }
-  if (col.kind !== "field") return <td onClick={stop}>—</td>;
-  const field = col.field;
-  return (
-    <td onClick={stop}>
-      <input
-        className="cell-edit"
-        value={String(item[field] ?? "")}
-        onChange={(e) => onSave({ ...item, [field]: e.target.value })}
-      />
-    </td>
-  );
-});
-
-function nameParts(name?: string): { first: string; last: string } {
-  const raw = (name ?? "").trim();
-  if (!raw) return { first: "", last: "" };
-  const comma = raw.indexOf(",");
-  if (comma >= 0) return { last: raw.slice(0, comma).trim(), first: raw.slice(comma + 1).trim() };
-  return { first: "", last: raw };
-}
-
-function joinName(last: string, first: string) {
-  const l = last.trim();
-  const f = first.trim();
-  if (l && f) return `${l}, ${f}`;
-  return l || f;
-}
-
-function neighbors(lots: Lot[], lot: Lot) {
-  const street = (lot.street ?? "").trim().toLowerCase();
-  const same = lots.filter((item) => (item.street ?? "").trim().toLowerCase() === street);
-  const list = (same.length > 0 ? same : lots).slice().sort((a, b) => {
-    const na = Number(a.lot);
-    const nb = Number(b.lot);
-    if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
-    return (a.address ?? "").localeCompare(b.address ?? "", undefined, { numeric: true });
-  });
-  const index = list.findIndex((item) => item.id === lot.id);
-  return {
-    prev: index > 0 ? list[index - 1] : null,
-    next: index >= 0 && index < list.length - 1 ? list[index + 1] : null,
-  };
-}
-
-function isOutsideLot(lot: Lot) {
-  return lot.id === "4053-Bonnie Drive" || lot.id === "1471-Lake Drive" || lot.id === "3530-Magnolia Terrace Ave" || /\(outside park\)/i.test(lot.lot);
-}
-
-function parkLotOrder(a: Lot, b: Lot) {
-  const aEnd = a.id === "130.5" ? 1 : 0;
-  const bEnd = b.id === "130.5" ? 1 : 0;
-  if (aEnd !== bEnd) return aEnd - bEnd;
-  return byStreetAddress(a, b);
-}
-
-function outsideLotOrder(a: Lot, b: Lot) {
-  const rank = (lot: Lot) => (lot.address === "4053" ? 0 : lot.address === "1471" ? 1 : lot.address === "3530" ? 2 : 3);
-  return rank(a) - rank(b) || a.address.localeCompare(b.address, undefined, { numeric: true });
-}
-
-function byStreetAddress(a: Lot, b: Lot) {
-  const ga = streetGroup(a.street);
-  const gb = streetGroup(b.street);
-  if (ga.rank !== gb.rank) return ga.rank - gb.rank;
-  if (ga.label !== gb.label) return ga.label.localeCompare(gb.label);
-  const address = a.address.localeCompare(b.address, undefined, { numeric: true });
-  if (address) return address;
-  return a.lot.localeCompare(b.lot, undefined, { numeric: true });
-}
-
-function RegisterTable({
-  lots,
-  columns,
-  visibleIds,
-  selected,
-  picked,
-  onPick,
-  onPickAll,
-  onChoose,
-  onSave,
-}: {
-  lots: Lot[];
-  columns: RegisterCol[];
-  visibleIds: Set<string>;
-  selected: string | null;
-  picked: Set<string>;
-  onPick: (id: string, on: boolean) => void;
-  onPickAll: (ids: string[], on: boolean) => void;
-  onChoose: (id: string) => void;
-  onSave: (next: Lot) => void;
-}) {
-  const [rowCap, setRowCap] = useState(40);
-  const pins = columns.findIndex((col) => col.label.startsWith("Name")) + 1;
-  const shares = useMemo(() => insuranceShares(lots), [lots]);
-  const taxes = useMemo(() => lotCostShares(lots), [lots]);
-  const sewer = useMemo(() => sewerShares(lots), [lots]);
-  const water = useMemo(() => waterShares(lots), [lots]);
-  const garbage = useMemo(() => garbageShares(lots), [lots]);
-  const ids = lots.map((item) => item.id);
-  const allOn = ids.length > 0 && ids.every((id) => picked.has(id));
-  return (
-    <table className={`register has-pick pin-${pins >= 4 ? 4 : 3}`}>
-      <thead>
-        <tr>
-          <th className="pick-col">
-            <input
-              type="checkbox"
-              aria-label="Select all rows"
-              checked={allOn}
-              onChange={(event) => onPickAll(ids, event.target.checked)}
-              onClick={(event) => event.stopPropagation()}
-            />
-          </th>
-          {columns.map((col) => (
-            <th key={col.label}>{col.label}</th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {lots.slice(0, rowCap).map((item) => (
-          <tr key={item.id} data-hit={visibleIds.has(item.id)} aria-selected={selected === item.id} onClick={() => onChoose(item.id)}>
-            <td className="pick-col" onClick={(event) => event.stopPropagation()}>
-              <input
-                type="checkbox"
-                aria-label={`Select ${item.name || item.lot}`}
-                checked={picked.has(item.id)}
-                onChange={(event) => onPick(item.id, event.target.checked)}
-              />
-            </td>
-            {columns.map((col) =>
-              col.kind === "insShare" || col.kind === "lotShare" || col.kind === "sewerShare" || col.kind === "waterShare" || col.kind === "garbageShare" ? (
-                <td key={col.label}>
-                  {col.kind === "insShare" && !shares.has(item.id)
-                    ? ""
-                    : dollar(
-                        (col.kind === "insShare"
-                          ? shares
-                          : col.kind === "lotShare"
-                            ? taxes
-                            : col.kind === "sewerShare"
-                              ? sewer
-                              : col.kind === "waterShare"
-                                ? water
-                                : garbage
-                        ).get(item.id) ?? 0,
-                      )}
-                </td>
-              ) : (
-                <RegisterCell key={col.label} item={item} col={col} onSave={onSave} live={selected === item.id} />
-              ),
-            )}
-          </tr>
-        ))}
-        {lots.length > rowCap ? (
-          <tr>
-            <td colSpan={columns.length + 1}>
-              <button type="button" onClick={() => setRowCap((cap) => cap + 40)}>Show {Math.min(40, lots.length - rowCap)} more</button>
-            </td>
-          </tr>
-        ) : null}
-      </tbody>
-    </table>
   );
 }
 
@@ -4938,122 +3534,6 @@ function PasswordResets({ lots, onSave }: { lots: Lot[]; onSave?: (lot: Lot) => 
         ))}
       </div>
     </section>
-  );
-}
-
-type ExtraCamera = { id: string; name: string; link: string };
-const EXTRA_CAMERAS_KEY = "magnolia-extra-cameras";
-
-function readPlantCamera() {
-  try {
-    const direct = localStorage.getItem(PLANT_CAMERA_KEY) || "";
-    if (direct) return direct;
-    const plant = JSON.parse(localStorage.getItem("magnolia-treatment-plant") ?? "{}") as { cameraLink?: string };
-    return plant.cameraLink || "";
-  } catch {
-    return "";
-  }
-}
-
-function writePlantCamera(link: string) {
-  try { localStorage.setItem(PLANT_CAMERA_KEY, link); } catch { /* the tile still shows the link */ }
-  try {
-    const plant = JSON.parse(localStorage.getItem("magnolia-treatment-plant") ?? "{}") as Record<string, unknown>;
-    plant.cameraLink = link;
-    localStorage.setItem("magnolia-treatment-plant", JSON.stringify(plant));
-  } catch { /* the camera page still has the link */ }
-}
-
-function readExtraCameras(): ExtraCamera[] {
-  try {
-    const raw = JSON.parse(localStorage.getItem(EXTRA_CAMERAS_KEY) ?? "[]") as ExtraCamera[];
-    return Array.isArray(raw) ? raw.filter((item) => item && typeof item.name === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-function CameraBoard() {
-  const [plantLink, setPlantLink] = useState(readPlantCamera);
-  const [officeLink, setOfficeLink] = useState(() => {
-    try { return localStorage.getItem(CAMERA_KEY) || ""; } catch { return ""; }
-  });
-  const [extras, setExtras] = useState<ExtraCamera[]>(readExtraCameras);
-  const [open, setOpen] = useState<{ title: string; link: string } | null>(null);
-  useEffect(() => {
-    try { localStorage.setItem(EXTRA_CAMERAS_KEY, JSON.stringify(extras)); } catch { /* the list stays on screen */ }
-  }, [extras]);
-  function askLink(current: string) {
-    const next = window.prompt("Paste the camera link", current);
-    if (next === null) return null;
-    return next.trim();
-  }
-  function openCamera(title: string, link: string, setLink: (value: string) => void) {
-    if (!link) {
-      const next = askLink("");
-      if (next === null) return;
-      setLink(next);
-      if (next) setOpen({ title, link: next });
-      return;
-    }
-    setOpen({ title, link });
-  }
-  return (
-    <div className="plant-board">
-      <header className="home-head">
-        <div>
-          <p className="eyebrow">CAMERAS</p>
-          <h2>Live</h2>
-        </div>
-      </header>
-      <div className="plant-tiles">
-        <section className="plant-tile">
-          <h3>Treatment plant</h3>
-          <button type="button" className="plant-cam" onClick={() => openCamera("Treatment plant", plantLink, (link) => { setPlantLink(link); writePlantCamera(link); })}>
-            {plantLink ? <iframe title="Treatment plant camera" src={plantLink} /> : <span>Add a camera link</span>}
-          </button>
-          <button type="button" className="business-secondary" onClick={() => { const next = askLink(plantLink); if (next === null) return; setPlantLink(next); writePlantCamera(next); }}>Change link</button>
-        </section>
-        <section className="plant-tile">
-          <h3>Office</h3>
-          <button type="button" className="plant-cam" onClick={() => openCamera("Office", officeLink, (link) => { setOfficeLink(link); try { localStorage.setItem(CAMERA_KEY, link); } catch { /* the tile still shows the link */ } })}>
-            {officeLink ? <iframe title="Office camera" src={officeLink} /> : <span>Add a camera link</span>}
-          </button>
-          <button type="button" className="business-secondary" onClick={() => { const next = askLink(officeLink); if (next === null) return; setOfficeLink(next); try { localStorage.setItem(CAMERA_KEY, next); } catch { /* the tile still shows the link */ } }}>Change link</button>
-        </section>
-        {extras.map((camera) => (
-          <section className="plant-tile" key={camera.id}>
-            <h3>{camera.name}</h3>
-            <button type="button" className="plant-cam" onClick={() => openCamera(camera.name, camera.link, (link) => setExtras((current) => current.map((item) => item.id === camera.id ? { ...item, link } : item)))}>
-              {camera.link ? <iframe title={camera.name} src={camera.link} /> : <span>Add a camera link</span>}
-            </button>
-            <div className="plant-row">
-              <button type="button" className="business-secondary" onClick={() => { const next = askLink(camera.link); if (next === null) return; setExtras((current) => current.map((item) => item.id === camera.id ? { ...item, link: next } : item)); }}>Change link</button>
-              <button type="button" className="business-delete" onClick={() => setExtras((current) => current.filter((item) => item.id !== camera.id))}>Remove</button>
-            </div>
-          </section>
-        ))}
-        <button
-          type="button"
-          className="plant-tile plant-span camera-add"
-          onClick={() => {
-            const name = window.prompt("Camera name");
-            if (!name?.trim()) return;
-            const link = window.prompt("Paste the camera link") ?? "";
-            setExtras((current) => [...current, { id: crypto.randomUUID(), name: name.trim(), link: link.trim() }]);
-          }}
-        >
-          <h3>Add camera</h3>
-          <span>+</span>
-        </button>
-      </div>
-      {open?.link ? (
-        <div className="plant-cam-large" role="dialog" aria-label={open.title}>
-          <button type="button" onClick={() => setOpen(null)}>Close</button>
-          <iframe title={open.title} src={open.link} />
-        </div>
-      ) : null}
-    </div>
   );
 }
 
@@ -6436,16 +4916,6 @@ function MowBoard({ lots, onOpen }: { lots: Lot[]; onOpen: (id: string) => void 
       )}
     </div>
   );
-}
-
-function streetGroup(street: string) {
-  const name = street.toLowerCase();
-  if (name.includes("jaleen")) return { rank: 0, label: "Jaleen" };
-  if (name.includes("denise")) return { rank: 1, label: "Denise" };
-  if (name.includes("leon")) return { rank: 2, label: "Leon" };
-  if (name.includes("michelle")) return { rank: 3, label: "Michelle" };
-  if (name.includes("kirkwood")) return { rank: 4, label: "Kirkwood" };
-  return { rank: 5, label: street.trim() || "Other" };
 }
 
 const NOTE_BANDS = [

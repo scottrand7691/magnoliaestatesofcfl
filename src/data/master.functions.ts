@@ -174,6 +174,18 @@ async function publishToGithub(book: MasterBook) {
   return true;
 }
 
+async function writePublicRegister(book: MasterBook) {
+  const { mkdir, writeFile } = await import("node:fs/promises");
+  const { dirname, join } = await import("node:path");
+  const body = `${hardCopyBody(book)}\n`;
+  for (const file of [join(process.cwd(), "public/magnolia-register.json"), join("/tmp", "magnolia-register.json")]) {
+    try {
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(file, body);
+    } catch { /* the shared book is already the master */ }
+  }
+}
+
 async function writeSharedBook(book: MasterBook) {
   let dbOk = false;
   let fileOk = false;
@@ -186,6 +198,7 @@ async function writeSharedBook(book: MasterBook) {
     fileOk = true;
   } catch { /* the other copy may have saved */ }
   if (!dbOk && !fileOk) throw new Error("No connection. The change is still on this screen.");
+  try { await writePublicRegister(book); } catch { /* the live file is a second copy */ }
   try { await publishToGithub(book); } catch { /* GitHub is a second copy */ }
 }
 
@@ -317,12 +330,11 @@ export const writeMaster = createServerFn({ method: "POST" })
         return next;
       });
     }
-    if (data.replace && data.role === "landlord") {
+    if (data.replace) {
       const book = { saved: data.saved, lots: data.lots, bills: data.bills, mowings: data.mowings, board: data.board, store: data.store };
-      try { await publishToGithub(book); } catch { /* GitHub is optional */ }
-      try { await archiveBook(data); } catch { /* the published server cannot write local archive folders */ }
+      try { await archiveBook(data); } catch { /* a failed archive should not block the save */ }
       await writeSharedBook(book);
-      return { ok: true as const, count: data.lots.length, shared: true as const, where: "shared" as const };
+      return { ok: true as const, count: data.lots.length, shared: true as const, where: "shared" as const, master: true as const };
     }
     const current = await readSharedBook();
     if (current && Array.isArray(current.lots)) {

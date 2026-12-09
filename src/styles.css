@@ -642,7 +642,6 @@ h1 {
 }
 
 .map-block {
-  content-visibility: auto;
   contain-intrinsic-size: auto 720px;
 }
 
@@ -840,13 +839,50 @@ h1 {
   shape-rendering: crispEdges;
 }
 
-.lot.heat rect,
-.lot.heat polygon {
-  fill: var(--heat-fill, #d5d0c8);
+.app .lot.rent-roll > rect,
+.app .lot.rent-roll > polygon,
+.app[data-theme="dark"] .lot.rent-roll > rect,
+.app[data-theme="dark"] .lot.rent-roll > polygon {
+  fill: #16a34a !important;
+}
+.app .lot.rent-roll-empty > rect,
+.app .lot.rent-roll-empty > polygon,
+.app[data-theme="dark"] .lot.rent-roll-empty > rect,
+.app[data-theme="dark"] .lot.rent-roll-empty > polygon {
+  fill: #dc2626 !important;
+}
+.lot.rent-roll text {
+  fill: #fff;
+}
+.lot.rent-roll-empty rect,
+.lot.rent-roll-empty polygon {
+  fill: #dc2626 !important;
+  stroke: #7f1d1d;
+}
+.lot.rent-roll-empty text {
+  fill: #fff;
+}
+.rent-roll-select {
+  height: 28px;
+  border: 1px solid color-mix(in oklab, var(--color-ink) 30%, transparent);
+  border-radius: 999px;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 0 8px;
 }
 
-.lot.heat text {
-  fill: var(--heat-ink, #1c1916);
+.lot.heat rect,
+.lot.heat polygon,
+.app .lot.heat > rect,
+.app .lot.heat > polygon {
+  fill: var(--heat-fill, #d5d0c8) !important;
+}
+.lot.heat text,
+.app .lot.heat text {
+  fill: var(--heat-ink, #1c1916) !important;
 }
 
 .lot.occupied rect,
@@ -4766,6 +4802,12 @@ html[data-theme="dark"] body,
 .app[data-theme="dark"] .lot polygon { fill: #f4f1ea; }
 .app[data-theme="dark"] .lot.occupied rect,
 .app[data-theme="dark"] .lot.occupied polygon { fill: #dce8da; }
+.app[data-theme="dark"] .lot.rent-roll rect,
+.app[data-theme="dark"] .lot.rent-roll polygon { fill: #16a34a !important; }
+.app[data-theme="dark"] .lot.rent-roll text { fill: #fff !important; }
+.app[data-theme="dark"] .lot.rent-roll-empty rect,
+.app[data-theme="dark"] .lot.rent-roll-empty polygon { fill: #dc2626 !important; }
+.app[data-theme="dark"] .lot.rent-roll-empty text { fill: #fff !important; }
 .app[data-theme="dark"] .lot.empty rect,
 .app[data-theme="dark"] .lot.empty polygon { fill: #d5d5d5; }
 .app[data-theme="dark"] .lot.open rect,
@@ -5409,6 +5451,29 @@ html[data-theme="dark"] body,
 }
 .change-card h3, .change-card p { margin: 0; }
 .change-card .plant-row { margin-top: 8px; }
+.tab.has-pending { background: #e10600; color: #fff; border-color: #e10600; }
+.approval-bell { text-align: left; }
+.approval-bell.has-pending { color: #e10600; font-weight: 800; }
+.approval-drop { width: min(360px, calc(100vw - 24px)); max-height: 70vh; overflow: auto; display: grid; gap: 8px; padding: 10px; }
+.approval-row { display: grid; gap: 4px; padding: 8px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-paper); color: var(--color-ink); }
+.approval-row strong, .approval-row small, .approval-row p { margin: 0; }
+.approval-row small { color: var(--color-muted); }
+.approval-toast {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 70;
+  width: min(320px, calc(100% - 24px));
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #fffaf3;
+  color: #1c1916;
+  border: 1px solid #111;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.2);
+}
+.approval-toast p { margin: 0; }
 
 .phone-field input[aria-invalid="true"] { outline: 2px solid #d9480f; }
 
