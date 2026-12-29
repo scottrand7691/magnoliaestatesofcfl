@@ -86,9 +86,9 @@ async function readDbBook(): Promise<{ book: MasterBook | null; ok: boolean }> {
   }
 }
 
-async function writeDbBook(book: MasterBook) {
+async function writeDbBook(book: MasterBook, id = 1) {
   const sql = await getSql();
-  await sql`insert into magnolia_register (id, saved, book) values (1, ${book.saved}, ${JSON.stringify(book)}::jsonb) on conflict (id) do update set saved = excluded.saved, book = excluded.book`;
+  await sql`insert into magnolia_register (id, saved, book) values (${id}, ${book.saved}, ${JSON.stringify(book)}::jsonb) on conflict (id) do update set saved = excluded.saved, book = excluded.book`;
 }
 
 function newerBook(left: MasterBook | null, right: MasterBook | null) {
@@ -185,6 +185,90 @@ async function writePublicRegister(book: MasterBook) {
     } catch { /* the shared book is already the master */ }
   }
 }
+
+const MANAGER_FILE = "data/magnolia-manager.json";
+
+async function readManagerFile(): Promise<MasterBook | null> {
+  const { readFile } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  for (const file of [join(process.cwd(), MANAGER_FILE), join("/tmp", MANAGER_FILE)]) {
+    try {
+      const parsed = JSON.parse(await readFile(file, "utf8")) as MasterBook;
+      if (!parsed || !Array.isArray(parsed.lots)) continue;
+      return parsed;
+    } catch {
+      /* try the next copy */
+    }
+  }
+  return null;
+}
+
+async function writeManagerFile(book: MasterBook) {
+  const { mkdir, writeFile } = await import("node:fs/promises");
+  const { dirname, join } = await import("node:path");
+  const targets = [join(process.cwd(), MANAGER_FILE), join("/tmp", MANAGER_FILE)];
+  let wrote = false;
+  for (const file of targets) {
+    try {
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(file, `${JSON.stringify(book)}\n`);
+      wrote = true;
+    } catch {
+      /* the other copy may still save */
+    }
+  }
+  return wrote;
+}
+
+async function readDbBookId(id: number): Promise<MasterBook | null> {
+  try {
+    const sql = await getSql();
+    const rows = await sql<{ book: MasterBook | string }>`select book from magnolia_register where id = ${id}`;
+    const raw = rows[0]?.book;
+    const book = typeof raw === "string" ? (JSON.parse(raw) as MasterBook) : raw;
+    if (!book || !Array.isArray(book.lots)) return null;
+    return book;
+  } catch {
+    return null;
+  }
+}
+
+async function readManagerBook(): Promise<MasterBook | null> {
+  const db = await readDbBookId(2);
+  const file = await readManagerFile();
+  return newerBook(db, file);
+}
+
+async function writeManagerBook(book: MasterBook) {
+  let dbOk = false;
+  let fileOk = false;
+  try {
+    await writeDbBook(book, 2);
+    dbOk = true;
+  } catch { /* the file copy can still hold it */ }
+  try {
+    fileOk = await writeManagerFile(book);
+  } catch { /* the database copy can still hold it */ }
+  if (!dbOk && !fileOk) throw new Error("No connection. Your copy is still on this screen.");
+}
+
+export const readManagerCopy = createServerFn({ method: "POST" }).handler(async (): Promise<MasterBook | null> => readManagerBook());
+
+export const writeManagerCopy = createServerFn({ method: "POST" })
+  .validator((data: MasterBook) => {
+    if (!data || !Array.isArray(data.lots)) throw new Error("Manager copy needs a lot list");
+    const store = data.store && typeof data.store === "object" ? Object.fromEntries(Object.entries(data.store).filter((entry): entry is [string, string] => typeof entry[0] === "string" && typeof entry[1] === "string")) : undefined;
+    return {
+      saved: typeof data.saved === "string" ? data.saved : new Date().toISOString(),
+      lots: data.lots,
+      store,
+    };
+  })
+  .handler(async ({ data }) => {
+    const book = { saved: data.saved, lots: data.lots, store: data.store };
+    await writeManagerBook(book);
+    return { ok: true as const, where: "manager" as const, saved: book.saved };
+  });
 
 async function writeSharedBook(book: MasterBook) {
   let dbOk = false;
@@ -323,6 +407,11 @@ export const writeMaster = createServerFn({ method: "POST" })
       });
     }
     if (data.role === "manager") {
+      data.replace = false;
+      data.store = undefined;
+      data.bills = undefined;
+      data.mowings = undefined;
+      data.board = undefined;
       const blocked = new Set(["rent", "lotRent", "homeRent", "deposit", "balance", "rentInc2026", "rentInc2027"]);
       data.lots = data.lots.map((lot) => {
         const next = { ...(lot as object) } as Record<string, SerializableValue | undefined>;

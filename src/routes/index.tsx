@@ -12,7 +12,7 @@ import { Inventory } from "@/components/wednesday/inventory";
 import { TreatmentPlant } from "@/components/wednesday/treatment-plant";
 import { VendorDirectory, VendorPortal, vendorList, vendorTodoItems } from "@/components/wednesday/vendors";
 import { buildTodo, dayStamp, depositReminder, displayName, isRenterLot, LOTS, matches, matchesFilter, moveOutLot, needsWash, parseDay, petFee, rentGap, rentTotal, sheetOf, withEmptyMow, type Guest, type Lot, type LotFilter, type LotStatus, type MaintJob, type Stay } from "@/data/lots";
-import { listVersions, readMaster, restoreVersion, saveBills, saveBoard, saveMowings, writeMaster } from "@/data/master.functions";
+import { listVersions, readManagerCopy, readMaster, restoreVersion, saveBills, saveBoard, saveMowings, writeManagerCopy, writeMaster } from "@/data/master.functions";
 import { markStoreChanged, STORE_EVENT } from "@/data/store-sync";
 import { addBusinessAttachment, deleteBusinessAttachment, deleteBusinessTask, listBusinessAttachments, listBusinessHistory, listBusinessTasks, readBusinessAttachment, saveBusinessTask, type BusinessAttachment, type BusinessHistoryEntry, type BusinessTask } from "@/data/business.functions";
 
@@ -290,6 +290,36 @@ function listFromStore(store: Record<string, string>, key: string) {
   } catch {
     return undefined;
   }
+}
+
+function managerCopyPayload(lots: Lot[]) {
+  const store = collectStore();
+  return {
+    saved: new Date().toISOString(),
+    lots: lots.map((lot) => ({
+      id: lot.id,
+      managerRequest: lot.managerRequest ?? null,
+      managerClearedAt: lot.managerClearedAt ?? "",
+    })),
+    store,
+    role: "manager" as const,
+    replace: false as const,
+  };
+}
+
+function mergeManagerPatches(base: Lot[], copy: { saved?: string; lots?: { id?: string; managerRequest?: Lot["managerRequest"]; managerClearedAt?: string }[] } | null): Lot[] {
+  if (!copy?.lots?.length) return base;
+  const rows = new Map(copy.lots.map((lot) => [String(lot.id), lot]));
+  return base.map((lot) => {
+    const row = rows.get(lot.id);
+    const ask = row?.managerRequest;
+    if (!ask?.patch || !Object.keys(ask.patch).length) return lot;
+    const cleared = [lot.managerClearedAt, row?.managerClearedAt].filter(Boolean).sort().at(-1) || "";
+    if (cleared && ask.at && ask.at <= cleared) return lot;
+    const local = lot.managerRequest;
+    if (local?.at && ask.at && local.at >= ask.at) return lot;
+    return { ...lot, managerRequest: { at: ask.at || copy.saved || new Date().toISOString(), by: ask.by || "Manager", patch: ask.patch } };
+  });
 }
 
 function masterPayload(lots: Lot[], changedIds?: string[]) {
@@ -1834,7 +1864,19 @@ function Home() {
       if (cancel || !master?.lots?.length) return;
       if (localSaved.current && (master.saved || "") <= localSaved.current) return;
       if (master.store) restoreStore(master.store);
-      const next = (master.lots as Lot[]).map((lot) => withEmptyMow(lot));
+      let next = (master.lots as Lot[]).map((lot) => withEmptyMow(lot));
+      if (loadSession()?.role === "manager") {
+        try {
+          const copy = await readManagerCopy();
+          if (!cancel && copy?.lots?.length) {
+            next = mergeManagerPatches(next, copy as { saved?: string; lots?: { id?: string; managerRequest?: Lot["managerRequest"]; managerClearedAt?: string }[] });
+            if (copy.store) restoreStore(copy.store);
+          }
+        } catch {
+          /* the park register still loads */
+        }
+      }
+      if (cancel) return;
       try { localStorage.removeItem(DIRTY_KEY); } catch { /* the shared register is the copy */ }
       rememberLots(next, master.saved);
       localSaved.current = master.saved || localSaved.current;
@@ -1953,16 +1995,42 @@ function Home() {
     setBackupOpen(false);
     reportSync("saving");
     setHardState("saving");
-    const shown = manager
-      ? lotsRef.current.map((lot) => (lot.managerRequest?.patch ? { ...lot, ...lot.managerRequest.patch, id: lot.id, managerRequest: null } : lot))
-      : lotsRef.current;
+    if (manager) {
+      const copy = managerCopyPayload(lotsRef.current);
+      const shared = masterPayload(lotsRef.current, lotsRef.current.map((lot) => lot.id));
+      const seq = editSeq.current;
+      markOwnSave(copy.saved);
+      localSaved.current = copy.saved;
+      seenRemote.current = copy.saved;
+      dirtyRef.current = false;
+      void Promise.all([
+        tryTwice(() => writeManagerCopy({ data: copy })),
+        tryTwice(() => writeMaster({ data: { ...shared, saved: copy.saved, replace: false, role: "manager", actor: managerName || "Manager" } })),
+      ]).then(() => {
+        if (editSeq.current !== seq) return;
+        sessionChanged.clear();
+        rememberLots(lotsRef.current, copy.saved);
+        reportSync("synced");
+        setHardState("saved");
+        setHardAt(new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }));
+        setDataVersion(copy.saved);
+        setQbNote("Saved your copy. The landlord still has to approve it.");
+      }).catch((err) => {
+        if (editSeq.current === seq) dirtyRef.current = true;
+        reportSync("offline");
+        setHardState("failed");
+        setQbNote(friendlyNet(err, "No connection. Your changes are still on this screen."));
+      });
+      return;
+    }
+    const shown = lotsRef.current;
     const book = masterPayload(shown, shown.map((lot) => lot.id));
     const seq = editSeq.current;
     markOwnSave(book.saved);
     localSaved.current = book.saved;
     seenRemote.current = book.saved;
     dirtyRef.current = false;
-    void tryTwice(() => writeMaster({ data: { ...book, replace: true, role: "landlord", actor: manager ? managerName || "Manager" : landlordName || "Landlord" } })).then((result) => {
+    void tryTwice(() => writeMaster({ data: { ...book, replace: true, role: "landlord", actor: landlordName || "Landlord" } })).then((result) => {
       if (editSeq.current !== seq) return;
       localSaved.current = book.saved;
       seenRemote.current = book.saved;
@@ -2042,6 +2110,16 @@ function Home() {
         return;
       }
       applyRemote(master);
+      if (manager) {
+        const copy = await readManagerCopy().catch(() => null);
+        if (copy?.lots?.length) {
+          const next = mergeManagerPatches(lotsRef.current, copy as { saved?: string; lots?: { id?: string; managerRequest?: Lot["managerRequest"]; managerClearedAt?: string }[] });
+          if (copy.store) restoreStore(copy.store);
+          rememberLots(next, master.saved);
+          lotsRef.current = next;
+          setLots(next);
+        }
+      }
       reportSync("synced");
     })().catch((err) => {
       reportSync("offline");
@@ -2183,17 +2261,7 @@ function Home() {
     }
     commitBusy.current = true;
     const seq = editSeq.current;
-    const nextLots = lotsRef.current.map((lot) => {
-      if (!manager || !lot.managerRequest?.patch) return lot;
-      const phone = lot.managerRequest.patch.phone;
-      if (typeof phone !== "string") return lot;
-      const digits = phone.replace(/\D/g, "");
-      if (digits.length === 10 || digits.length === 0) return lot;
-      const patch = { ...lot.managerRequest.patch };
-      delete patch.phone;
-      return { ...lot, managerRequest: Object.keys(patch).length ? { ...lot.managerRequest, patch } : null };
-    });
-    const sent = masterPayload(nextLots, [...sessionChanged]);
+    const sent = masterPayload(lotsRef.current, [...sessionChanged]);
     markOwnSave(sent.saved);
     localSaved.current = sent.saved;
     seenRemote.current = sent.saved;
@@ -2202,7 +2270,11 @@ function Home() {
       if (editSeq.current !== seq) return;
       sessionChanged.clear();
       setSavedLot(selected ?? "");
-      if (manager) setQbNote("Waiting on the landlord. Not on the hard copy yet.");
+      if (manager) {
+        const copy = managerCopyPayload(lotsRef.current);
+        void writeManagerCopy({ data: copy }).catch(() => {});
+        setQbNote("Saved your copy. The landlord still has to approve it.");
+      }
     }).catch(() => {
       if (editSeq.current === seq) dirtyRef.current = true;
       setQbNote("No connection. That change is still on this screen.");
@@ -2233,8 +2305,8 @@ function Home() {
   }, [shownLots]);
 
   const visible = useMemo(() => {
-    return lots.filter((lot) => (filter.length === 0 || filter.some((item) => matchesFilter(lot, item))) && matches(lot, query));
-  }, [lots, filter, query]);
+    return shownLots.filter((lot) => (filter.length === 0 || filter.some((item) => matchesFilter(lot, item))) && matches(lot, query));
+  }, [shownLots, filter, query]);
   const queryRef = useRef(query);
   queryRef.current = query;
   const visibleRef = useRef(visible);
@@ -2267,6 +2339,18 @@ function Home() {
     const writeStore = () => {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
+        if (manager) {
+          const copy = managerCopyPayload(lotsRef.current);
+          void writeManagerCopy({ data: copy }).then(() => {
+            setHardState("saved");
+            setHardAt(new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }));
+            setDataVersion(copy.saved);
+          }).catch(() => {
+            setHardState("failed");
+            setQbNote("Saved on this screen. Your copy did not take that list yet.");
+          });
+          return;
+        }
         const book = masterPayload(lotsRef.current, []);
         markOwnSave(book.saved);
         localSaved.current = book.saved;
@@ -2357,8 +2441,9 @@ function Home() {
     const now = new Date();
     for (let i = 0; i < 12; i++) {
       const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      found.add(d.toISOString().slice(0, 7));
+      found.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
     }
+    for (let m = 1; m <= 12; m++) found.add(`2027-${String(m).padStart(2, "0")}`);
     for (const lot of lots) for (const month of Object.keys(lot.rentRolls ?? {})) found.add(month);
     return [...found].sort().reverse();
   }, [lots]);
@@ -2415,7 +2500,7 @@ function Home() {
   }
 
   const visibleIds = useMemo(() => new Set(visible.map((lot) => lot.id)), [visible]);
-  const lot = lots.find((item) => item.id === selected) ?? null;
+  const lot = shownLots.find((item) => item.id === selected) ?? null;
   const mapLabel = main ? "Main" : SHEET_COPY[sheet].title;
   const filterGroups = (
     [
@@ -2858,7 +2943,7 @@ function Home() {
                         <button type="button" onClick={() => { undoLot(); setBackupOpen(false); setSettingsOpen(false); }} disabled={!canUndo}>Undo</button>
                         <button type="button" className="btn-save" onClick={() => { saveNow(); setBackupOpen(false); setSettingsOpen(false); }} disabled={hardState === "saving"}>{hardState === "saving" ? "Saving…" : "Save"}</button>
                         <button type="button" className="btn-sync" onClick={() => { syncNow(); setBackupOpen(false); setSettingsOpen(false); }} disabled={hardState === "saving"}>{hardState === "saving" ? "Loading…" : "Sync"}</button>
-                        <p className="sync-status">{hardState === "saved" ? `Hard copy saved ${hardAt}` : hardState === "loaded" ? `Hard copy loaded ${hardAt}` : hardState === "failed" ? (qbNote || "Hard copy failed") : syncState === "synced" ? "Synced to the office computer." : syncState === "offline" ? "Saved on this device." : "Save writes the hard copy. Sync pulls it."}</p>
+                        <p className="sync-status">{hardState === "saved" ? `Hard copy saved ${hardAt}` : hardState === "loaded" ? `Hard copy loaded ${hardAt}` : hardState === "failed" ? (qbNote || "Hard copy failed") : syncState === "synced" ? "Synced to the office computer." : syncState === "offline" ? "Saved on this device." : manager ? "Save writes your copy. The landlord approves it before the park register changes." : "Save writes the hard copy. Sync pulls it."}</p>
                       </>
                     ) : null}
                   </>
@@ -3132,14 +3217,14 @@ function Home() {
           {!hydrated ? (
             <p className="qb-note">Loading the register…</p>
           ) : view === "home" ? (
-            <HomeBoard lots={lots} onOpen={(id) => setView(id as typeof view)} allowed={residentId ? ["map", "meeting", "hoa"] : vendorId ? ["map", "vendors"] : maintenance ? ["map", "handyman", "plant"] : manager ? ["map", "todo", "cameras", "mow", "handyman", "plant", "vendors"] : ["map", "meeting", "todo", "cameras", "mow", "business", "heat", "handyman", "plant", "vendors", "register", "audit"]} />
+            <HomeBoard lots={shownLots} onOpen={(id) => setView(id as typeof view)} allowed={residentId ? ["map", "meeting", "hoa"] : vendorId ? ["map", "vendors"] : maintenance ? ["map", "handyman", "plant"] : manager ? ["map", "todo", "cameras", "mow", "handyman", "plant", "vendors"] : ["map", "meeting", "todo", "cameras", "mow", "business", "heat", "handyman", "plant", "vendors", "register", "audit"]} />
           ) : view === "plant" ? (
             <TreatmentPlant />
           ) : view === "cameras" ? (
             <CameraBoard />
           ) : view === "handyman" ? (
             <div className="maint-page">
-              <MaintTodo lots={lots} onOpen={openLot} />
+              <MaintTodo lots={shownLots} onOpen={openLot} />
               <div className="seg maint-tabs">
                 <button className="filter" type="button" aria-pressed={maintTab === "work"} onClick={() => setMaintTab("work")}>
                   Work orders
@@ -3148,7 +3233,7 @@ function Home() {
                   Inventory
                 </button>
               </div>
-              {maintTab === "inventory" ? <Inventory /> : <><HandymanBoard lots={lots} onOpen={openLot} onSave={saveLot} /><LowesShop /></>}
+              {maintTab === "inventory" ? <Inventory /> : <><HandymanBoard lots={shownLots} onOpen={openLot} onSave={saveLot} /><LowesShop /></>}
             </div>
           ) : view === "vendors" ? (
             vendorId ? <VendorPortal vendorId={vendorId} /> : <VendorDirectory />
@@ -3157,10 +3242,10 @@ function Home() {
           ) : view === "hoa" ? (
             <HoaBoard />
           ) : view === "mgrtodo" ? (
-            <ManagerTodo lots={lots} onOpen={(id) => { openLot(id); setView("map"); }} />
+            <ManagerTodo lots={shownLots} onOpen={(id) => { openLot(id); setView("map"); }} />
           ) : view === "todo" ? (
             <TodoBoard
-              lots={lots}
+              lots={shownLots}
               onOpen={(id) => {
                 if (id.startsWith("vendor-")) {
                   setView("vendors");
@@ -3172,19 +3257,19 @@ function Home() {
               onManager={() => setView("mgrtodo")}
             />
           ) : view === "mow" ? (
-            <MowBoard lots={lots} onOpen={openLot} />
+            <MowBoard lots={shownLots} onOpen={openLot} />
           ) : view === "increase" ? (
-            <IncreaseBoard lots={lots} onOpen={openLot} />
+            <IncreaseBoard lots={shownLots} onOpen={openLot} />
           ) : view === "alert" ? (
-            <AlertBoard lots={lots} onOpen={openLot} />
+            <AlertBoard lots={shownLots} onOpen={openLot} />
           ) : view === "business" ? (
-            showMoney ? <BusinessBoard lots={lots} /> : null
+            showMoney ? <BusinessBoard lots={shownLots} /> : null
           ) : view === "meeting" ? (
-            showMoney ? <MeetingBoard lots={lots} onOpen={openLot} onSave={saveLot} resident={Boolean(residentId)} /> : null
+            showMoney ? <MeetingBoard lots={shownLots} onOpen={openLot} onSave={saveLot} resident={Boolean(residentId)} /> : null
           ) : view === "register" ? (
             <>
               <RegisterTable
-                lots={[...lots].filter((lot) => !isOutsideLot(lot)).sort(parkLotOrder)}
+                lots={[...shownLots].filter((lot) => !isOutsideLot(lot)).sort(parkLotOrder)}
                 columns={registerMode === "homes" ? HOME_COLUMNS : registerMode === "full" ? REGISTER_COLUMNS : SHORT_COLUMNS}
                 visibleIds={visibleIds}
                 selected={selected}
@@ -3196,7 +3281,7 @@ function Home() {
               />
               <h2 className="outside-lots-title">Outside Lots</h2>
               <RegisterTable
-                lots={[...lots].filter(isOutsideLot).sort(outsideLotOrder)}
+                lots={[...shownLots].filter(isOutsideLot).sort(outsideLotOrder)}
                 columns={registerMode === "homes" ? HOME_COLUMNS : registerMode === "full" ? REGISTER_COLUMNS : SHORT_COLUMNS}
                 visibleIds={visibleIds}
                 selected={selected}
@@ -3333,7 +3418,7 @@ function Home() {
         <LotGuard key={selected ?? "none"}>
         <LotPanel
           lot={residentId ? lots.find((item) => item.id === residentId) ?? null : lot}
-          lots={lots}
+          lots={shownLots}
           onSave={saveLot}
           onCommit={commitLots}
           onOpen={openLot}
@@ -4100,8 +4185,11 @@ function LotPanel({ lot, lots, onSave, onCommit, onOpen, onRentRoll, onAlert, fo
   const seenLot = useRef(lot?.id);
 
   useEffect(() => {
-    setPhoneDraft(formatPhone(lot?.phone));
-  }, [lot?.id, lot?.phone]);
+    const input = panelRef.current?.querySelector<HTMLInputElement>(".phone-line input");
+    if (input && document.activeElement === input) return;
+    const pending = lot?.managerRequest?.patch?.phone;
+    setPhoneDraft(formatPhone(typeof pending === "string" ? pending : lot?.phone));
+  }, [lot?.id, lot?.phone, lot?.managerRequest?.patch?.phone]);
 
   useEffect(() => {
     if (focusTab === "mow") setTab("maintenance");
@@ -4224,8 +4312,11 @@ function LotPanel({ lot, lots, onSave, onCommit, onOpen, onRentRoll, onAlert, fo
               onChange={(e) => setPhoneDraft(formatPhone(e.target.value))}
               onBlur={() => {
                 const next = formatPhone(phoneDraft);
-                if (phoneValid(next) && next !== formatPhone(current.phone)) save({ phone: next });
-                else setPhoneDraft(formatPhone(current.phone));
+                if (!phoneValid(next)) {
+                  setPhoneDraft(formatPhone(current.phone));
+                  return;
+                }
+                if (next !== formatPhone(current.phone)) save({ phone: next });
               }}
             />
             {phoneDigits ? <a href={`tel:${phoneDigits}`}>Call</a> : null}
@@ -4823,6 +4914,11 @@ function mowStops(lots: Lot[]): MowStop[] {
       mowed: false,
       notes: "",
     }));
+}
+
+function moneyNumber(value: string) {
+  const amount = Number(String(value).replace(/[$,\s]/g, ""));
+  return Number.isFinite(amount) ? amount : 0;
 }
 
 function mowTone(stop: MowStop, balance: number) {
@@ -5644,7 +5740,7 @@ function HeatBoard({ lots, selected, onOpen, mini = false, dropLot = "", stickyI
     return (
       <div className="mini-heat">
         {([1, 2, 3] as const).map((id) => (
-          <PlatMap key={id} sheet={id} query="" filter="all" selected={selected} lots={lots} heat={paint} dropLot={dropLot} stickyIds={stickyIds} onSelect={onOpen} />
+          <PlatMap key={id} sheet={id} query="" filter="all" selected={selected} lots={shownLots} heat={paint} dropLot={dropLot} stickyIds={stickyIds} onSelect={onOpen} />
         ))}
       </div>
     );
@@ -5716,7 +5812,7 @@ function HeatBoard({ lots, selected, onOpen, mini = false, dropLot = "", stickyI
         {([1, 2, 3] as const).map((id) => (
           <section key={id} className="map-block">
             <h2>{SHEET_COPY[id].title}</h2>
-            <PlatMap sheet={id} query="" filter={lotFilters.length ? lotFilters : "all"} selected={selected} lots={lots} heat={paint} onSelect={onOpen} />
+            <PlatMap sheet={id} query="" filter={lotFilters.length ? lotFilters : "all"} selected={selected} lots={shownLots} heat={paint} onSelect={onOpen} />
           </section>
         ))}
       </div>
